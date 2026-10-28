@@ -1,0 +1,68 @@
+﻿@model SinavBasariAnalizSistemi.Models.Sinav
+
+@{
+    ViewData["Title"] = "Create";
+}
+
+<h1>Create</h1>
+
+<h4>Sinav</h4>
+<hr />
+<div class="row">
+    <div class="col-md-4">
+        <form asp-action="Create">
+            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+            <div class="form-group">
+                <label asp-for="Tarih" class="control-label"></label>
+                <input asp-for="Tarih" class="form-control" />
+                <span asp-validation-for="Tarih" class="text-danger"></span>
+            </div>
+            <div class="form-group">
+                <label asp-for="ToplamPuan" class="control-label"></label>
+                <input asp-for="ToplamPuan" class="form-control" />
+                <span asp-validation-for="ToplamPuan" class="text-danger"></span>
+            </div>
+            <div class="form-group">
+                <label asp-for="KitapcikSayisi" class="control-label"></label>
+                <input asp-for="KitapcikSayisi" class="form-control" />
+                <span asp-validation-for="KitapcikSayisi" class="text-danger"></span>
+            </div>
+            <div class="form-group">
+                <label asp-for="SoruSayisi" class="control-label"></label>
+                <input asp-for="SoruSayisi" class="form-control" />
+                <span asp-validation-for="SoruSayisi" class="text-danger"></span>
+            </div>
+            <div class="form-group">
+                <label asp-for="Tur" class="control-label"></label>
+                <select asp-for="Tur" class="form-control"
+                        asp-items="Html.GetEnumSelectList<SinavBasariAnalizSistemi.Models.SinavTuru>()">
+                    <option value="">Seçiniz...</option>
+                </select>
+                <span asp-validation-for="Tur" class="text-danger"></span>
+            </div>
+            <div class="form-group">
+                <label asp-for="Sekil" class="control-label"></label>
+                <select asp-for="Sekil" class="form-control"
+                        asp-items="Html.GetEnumSelectList<SinavBasariAnalizSistemi.Models.SinavSekli>()">
+                    <option value="">Seçiniz...</option>
+                </select>
+                <span asp-validation-for="Sekil" class="text-danger"></span>
+            </div>
+            <div class="form-group">
+                <label asp-for="DersId" class="control-label"></label>
+                <select asp-for="DersId" class ="form-control" asp-items="ViewBag.DersId"></select>
+            </div>
+            <div class="form-group">
+                <input type="submit" value="Create" class="btn btn-primary" />
+            </div>
+        </form>
+    </div>
+</div>
+
+<div>
+    <a asp-action="Index">Back to List</a>
+</div>
+
+@section Scripts {
+    @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
+}

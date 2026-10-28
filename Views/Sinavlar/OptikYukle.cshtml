@@ -1,0 +1,36 @@
+﻿@model SinavBasariAnalizSistemi.Models.Sinav
+
+@{
+    ViewData["Title"] = "Optik Dosya Yükle";
+}
+
+<h1>Optik Dosya Yükle</h1>
+<h5>@Model.Ders.DersAdi - @Model.Tur - @Model.Tarih.ToString("dd.MM.yyyy")</h5>
+
+@if (TempData["Hata"] != null)
+{
+    <div class="alert alert-warning">@TempData["Hata"]</div>
+}
+@if (TempData["Basari"] != null)
+{
+    <div class="alert alert-success">@TempData["Basari"]</div>
+}
+
+<div class="card mt-4">
+    <div class="card-body">
+        <p class="text-muted">
+            Yüklenecek .txt dosyasındaki her satır şu formatta olmalıdır:<br />
+            <code>[Öğrenci No] [Kitapçık] [Cevaplar]</code><br />
+            <strong>Örnek:</strong> 123456789 A ABCDBDCAACDBADCBDACBDCABD
+        </p>
+
+        <form asp-action="OptikYukle" asp-route-id="@Model.Id" method="post" enctype="multipart/form-data">
+            <div class="mb-3">
+                <label class="form-label">Optik .txt Dosyası</label>
+                <input type="file" name="optikDosya" class="form-control" accept=".txt" required />
+            </div>
+            <button type="submit" class="btn btn-success">Yükle ve Aktar</button>
+            <a asp-action="Index" class="btn btn-secondary ms-2">Listeye Dön</a>
+        </form>
+    </div>
+</div>

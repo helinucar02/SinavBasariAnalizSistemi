@@ -1,0 +1,37 @@
+﻿@model SinavBasariAnalizSistemi.Models.Sinav
+
+@{
+    ViewData["Title"] = "Cevap Anahtarı";
+    var anahtarlar = (List<SinavBasariAnalizSistemi.Models.CevapAnahtari>)ViewBag.Anahtarlar;
+}
+
+<h1>Cevap Anahtarı</h1>
+<h5>@Model.Ders.DersAdi - @Model.Tur - @Model.Tarih.ToString("dd.MM.yyyy") (@Model.SoruSayisi soru, @Model.KitapcikSayisi kitapçık)</h5>
+
+@if (TempData["Hata"] != null)
+{
+    <div class="alert alert-danger">@TempData["Hata"]</div>
+}
+@if (TempData["Basari"] != null)
+{
+    <div class="alert alert-success">@TempData["Basari"]</div>
+}
+
+<form asp-action="AnahtarGir" asp-route-id="@Model.Id" method="post">
+    <div class="mb-3">
+        <label class="form-label">Kitapçık (A, B...)</label>
+        <input name="kitapcik" class="form-control" maxlength="1" style="width:100px" />
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Cevap anahtarı metni (@Model.SoruSayisi karakter)</label>
+        <input name="anahtarMetni" class="form-control" />
+    </div>
+    <button type="submit" class="btn btn-primary">Kaydet</button>
+    <a asp-action="Index">Listeye dön</a>
+</form>
+
+<h4 class="mt-4">Kayıtlı anahtarlar</h4>
+@foreach (var grup in anahtarlar.GroupBy(a => a.Kitapcik))
+{
+    <p><strong>Kitapçık @grup.Key:</strong> @string.Concat(grup.OrderBy(a => a.Soru.SoruNo).Select(a => a.DogruSiklar))</p>
+}
