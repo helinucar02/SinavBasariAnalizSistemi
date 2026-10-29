@@ -1,9 +1,10 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using SinavBasariAnalizSistemi.Models;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 
 namespace SinavBasariAnalizSistemi.Data
 {
-    public class AppDbContext : DbContext
+    public class AppDbContext : IdentityDbContext<ApplicationUser>
     {
         public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
         {
@@ -24,13 +25,13 @@ namespace SinavBasariAnalizSistemi.Data
         public DbSet<HarfNotuAraligi> HarfNotuAraliklari { get; set; } = null!;
         public DbSet<OptikFormAyari> OptikFormAyarlari { get; set; } = null!;
         public DbSet<DonemDegerlendirme> DonemDegerlendirmeler { get; set; } = null!;
-        public DbSet<ApplicationUser> ApplicationUsers { get; set; } = null!;
         public DbSet<DersEgitmen> DersEgitmenler { get; set; } = null!;
         public DbSet<SifreSifirlamaTalebi> SifreSifirlamaTalepleri { get; set; } = null!;
         public DbSet<AiAnaliz> AiAnalizler { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+            base.OnModelCreating(modelBuilder);
             modelBuilder.Entity<Ogrenci>().HasIndex(o => o.OgrenciNo).IsUnique();
             modelBuilder.Entity<Soru>().HasIndex(s => new { s.SinavId, s.SoruNo }).IsUnique();
             modelBuilder.Entity<CevapAnahtari>().HasIndex(c => new { c.SoruId, c.Kitapcik }).IsUnique();
@@ -43,7 +44,7 @@ namespace SinavBasariAnalizSistemi.Data
                 .HasForeignKey(c => c.SoruId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            /// Çoklu Anahtarlar (Composite Keys)
+            // Çoklu Anahtarlar (Composite Keys)
             modelBuilder.Entity<SoruOgrenmeCiktisi>()
                 .HasKey(soc => new { soc.SoruId, soc.OgrenmeCiktisiId });
 

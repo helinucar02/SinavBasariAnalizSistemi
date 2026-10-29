@@ -1,9 +1,9 @@
-﻿namespace SinavBasariAnalizSistemi.Models
+﻿using Microsoft.AspNetCore.Identity;
+
+namespace SinavBasariAnalizSistemi.Models
 {
-    public class ApplicationUser
+    public class ApplicationUser : IdentityUser
     {
-        public string Id { get; set; } = Guid.NewGuid().ToString(); // PK string olduğu için
-        public string Email { get; set; } = string.Empty;
         public string AdSoyad { get; set; } = string.Empty;
         public string PersonelNo { get; set; } = string.Empty;
         public bool SifreDegistirmeli { get; set; }
