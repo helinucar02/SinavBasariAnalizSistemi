@@ -58,11 +58,11 @@
                 @Html.DisplayFor(modelItem => item.Sekil)
             </td>
             <td>
-                @Html.DisplayFor(modelItem => item.Ders.AkademikYil)
+                @Html.DisplayFor(modelItem => item.Ders.DersAdi)
             </td>
             <td>
                 <a asp-action="AnahtarGir" asp-route-id="@item.Id">Cevap Anahtarı</a> |
-                <a asp-action="OptikYukle" asp-route-id="@item.Id">Optik Yükle</a> |
+                <a asp-controller="Optik" asp-action="Yukle" asp-route-id="@item.Id">Optik Yükle</a> |
                 <a asp-action="Edit" asp-route-id="@item.Id">Edit</a> |
                 <a asp-action="Details" asp-route-id="@item.Id">Details</a> |
                 <a asp-action="Delete" asp-route-id="@item.Id">Delete</a>

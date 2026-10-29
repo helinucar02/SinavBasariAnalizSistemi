@@ -1,4 +1,6 @@
 ﻿using System;
+using ClosedXML.Excel;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -153,5 +155,65 @@ namespace SinavBasariAnalizSistemi.Controllers
         {
             return _context.Dersler.Any(e => e.Id == id);
         }
+
+        // GET: Dersler/SinifListesiYukle/5
+        [HttpGet]
+        public IActionResult SinifListesiYukle(int id)
+        {
+            var ders = _context.Dersler.Find(id);
+            if (ders == null) return NotFound();
+            return View(ders); // Sayfaya dersin bilgisini gönderiyoruz
+        }
+
+        // POST: Dersler/SinifListesiYukle/5
+        [HttpPost]
+        public async Task<IActionResult> SinifListesiYukle(int id, IFormFile excelDosyasi)
+        {
+            if (excelDosyasi == null || excelDosyasi.Length == 0)
+            {
+                TempData["Hata"] = "Lütfen geçerli bir Excel dosyası seçin.";
+                return RedirectToAction(nameof(SinifListesiYukle), new { id });
+            }
+
+            using var stream = new MemoryStream();
+            await excelDosyasi.CopyToAsync(stream); // Dosyayı RAM'e alıyoruz
+            using var workbook = new XLWorkbook(stream); // ClosedXML ile açıyoruz
+            var worksheet = workbook.Worksheet(1); // 1. Sayfayı seç
+            var rows = worksheet.RangeUsed().RowsUsed().Skip(1); // 1. satırı (başlık) atla
+
+            int eklenenSayi = 0;
+
+            foreach (var row in rows)
+            {
+                // A sütunu (1) Öğrenci No, B sütunu (2) Ad Soyad
+                string ogrenciNo = row.Cell(1).GetValue<string>().Trim();
+                string adSoyad = row.Cell(2).GetValue<string>().Trim();
+
+                if (string.IsNullOrEmpty(ogrenciNo)) continue;
+
+                // 1. Öğrenci sistemde var mı? Yoksa ekle.
+                var ogrenci = _context.Ogrenciler.FirstOrDefault(o => o.OgrenciNo == ogrenciNo);
+                if (ogrenci == null)
+                {
+                    ogrenci = new Ogrenci { OgrenciNo = ogrenciNo, AdSoyad = adSoyad, OgretimTuru = (OgretimTuru)1 };
+                    _context.Ogrenciler.Add(ogrenci);
+                    _context.SaveChanges(); // ID'sini almak için hemen veritabanına yazıyoruz
+                }
+
+                // 2. Bu öğrenci BU DERSE zaten kayıtlı mı?
+                bool kayitliMi = _context.DersOgrenciler.Any(d => d.DersId == id && d.OgrenciId == ogrenci.Id);
+                if (!kayitliMi)
+                {
+                    _context.DersOgrenciler.Add(new DersOgrenci { DersId = id, OgrenciId = ogrenci.Id });
+                    eklenenSayi++;
+                }
+            }
+
+            _context.SaveChanges(); // Ders kayıtlarını topluca kaydet
+            TempData["Basari"] = $"{eklenenSayi} öğrenci listeye başarıyla eklendi.";
+            return RedirectToAction("Index");
+        }
+
+
     }
 }

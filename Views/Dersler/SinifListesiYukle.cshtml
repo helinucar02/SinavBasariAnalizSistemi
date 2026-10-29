@@ -1,0 +1,33 @@
+﻿@model SinavBasariAnalizSistemi.Models.Ders
+@{
+    ViewData["Title"] = "Sınıf Listesi Yükle";
+}
+
+<div class="container mt-4">
+    <div class="card shadow-sm">
+        <div class="card-header bg-primary text-white">
+            <h4 class="mb-0">@Model.DersKodu - @Model.DersAdi Sınıf Listesi Yükle</h4>
+        </div>
+        <div class="card-body">
+            @if (TempData["Hata"] != null)
+            {
+                <div class="alert alert-danger">@TempData["Hata"]</div>
+            }
+
+            <form asp-action="SinifListesiYukle" method="post" enctype="multipart/form-data">
+                <input type="hidden" name="id" value="@Model.Id" />
+                <div class="mb-3">
+                    <label class="form-label font-weight-bold">Excel Dosyası (.xlsx)</label>
+                    <!-- enctype="multipart/form-data" dosyayı sunucuya göndermek için zorunludur -->
+                    <input type="file" name="excelDosyasi" class="form-control" accept=".xlsx" required />
+                    <small class="text-muted d-block mt-2">
+                        * A sütununda <b>Öğrenci No</b>, B sütununda <b>Ad Soyad</b> olmalıdır.<br />
+                        * İlk satır başlık (Sütun isimleri) olarak kabul edilip okunmayacaktır.
+                    </small>
+                </div>
+                <button type="submit" class="btn btn-success">Yükle ve Kaydet</button>
+                <a asp-action="Index" class="btn btn-secondary">İptal</a>
+            </form>
+        </div>
+    </div>
+</div>

@@ -28,6 +28,7 @@ namespace SinavBasariAnalizSistemi.Data
         public DbSet<DersEgitmen> DersEgitmenler { get; set; } = null!;
         public DbSet<SifreSifirlamaTalebi> SifreSifirlamaTalepleri { get; set; } = null!;
         public DbSet<AiAnaliz> AiAnalizler { get; set; } = null!;
+        public DbSet<DersOgrenci> DersOgrenciler { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -65,6 +66,9 @@ namespace SinavBasariAnalizSistemi.Data
                 .HasKey(de => new { de.DersId, de.KullaniciId });
             modelBuilder.Entity<DersEgitmen>()
                 .HasKey(de => new { de.DersId, de.KullaniciId });
+            modelBuilder.Entity<DersOgrenci>()
+                .HasKey(x => new { x.DersId, x.OgrenciId });
+
         }
     }
 }

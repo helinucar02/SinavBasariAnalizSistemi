@@ -343,6 +343,21 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.ToTable("DersEgitmenler");
                 });
 
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.DersOgrenci", b =>
+                {
+                    b.Property<int>("DersId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("OgrenciId")
+                        .HasColumnType("int");
+
+                    b.HasKey("DersId", "OgrenciId");
+
+                    b.HasIndex("OgrenciId");
+
+                    b.ToTable("DersOgrenciler");
+                });
+
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.DonemDegerlendirme", b =>
                 {
                     b.Property<int>("Id")
@@ -831,6 +846,25 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.Navigation("Ders");
 
                     b.Navigation("Kullanici");
+                });
+
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.DersOgrenci", b =>
+                {
+                    b.HasOne("SinavBasariAnalizSistemi.Models.Ders", "Ders")
+                        .WithMany()
+                        .HasForeignKey("DersId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SinavBasariAnalizSistemi.Models.Ogrenci", "Ogrenci")
+                        .WithMany()
+                        .HasForeignKey("OgrenciId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Ders");
+
+                    b.Navigation("Ogrenci");
                 });
 
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.DonemDegerlendirme", b =>
