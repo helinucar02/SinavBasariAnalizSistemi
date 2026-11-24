@@ -1,32 +1,182 @@
-﻿@model SinavBasariAnalizSistemi.Models.LoginViewModel
-@{
-    ViewData["Title"] = "Giriş";
+﻿@{
+    Layout = null;
+    ViewData["Title"] = "Selçuk Üniversitesi - Öğretim Elemanı Girişi";
 }
 
-<div class="row justify-content-center mt-5">
-    <div class="col-md-4">
-        <h2 class="mb-4">Giriş Yap</h2>
-        <form asp-action="Login" asp-route-returnUrl="@ViewData["ReturnUrl"]" method="post">
-            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
-            <div class="mb-3">
-                <label asp-for="KullaniciAdi" class="form-label">Kullanıcı adı</label>
-                <input asp-for="KullaniciAdi" class="form-control" />
-                <span asp-validation-for="KullaniciAdi" class="text-danger"></span>
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"]</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <style>
+        body, html {
+            height: 100%;
+            margin: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0a192f 0%, #0f2b46 50%, #1b3b6f 100%);
+        }
+
+        .full-screen-wrapper {
+            height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .login-container {
+            background: #ffffff;
+            border-radius: 16px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+            overflow: hidden;
+            width: 100%;
+            max-width: 1050px;
+            min-height: 580px;
+            display: flex;
+        }
+
+        /* SOL TARAF: Kurumsal Lacivert Alan */
+        .login-left-side {
+            background: linear-gradient(135deg, #0f2b46 0%, #1b3b6f 100%);
+            color: #ffffff;
+            flex: 1.1;
+            padding: 50px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            border-right: 4px solid #d4af37; /* Altın sarısı detay */
+        }
+
+        /* Logo Boyutu */
+        .university-logo-wrapper {
+            margin-bottom: 25px;
+            max-width: 210px;
+        }
+
+            .university-logo-wrapper img {
+                width: 100%;
+                height: auto;
+                object-fit: contain;
+                filter: drop-shadow(0 8px 15px rgba(0,0,0,0.4));
+            }
+
+        /* SAĞ TARAF: Giriş Formu */
+        .login-right-side {
+            flex: 1;
+            padding: 50px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            background: #ffffff;
+        }
+
+        .form-control {
+            padding: 12px 15px;
+            border-radius: 8px;
+            border: 1px solid #ced4da;
+            background-color: #f8f9fa;
+        }
+
+            .form-control:focus {
+                border-color: #1b3b6f;
+                box-shadow: 0 0 0 0.2rem rgba(27, 59, 111, 0.15);
+            }
+
+        .btn-giris {
+            background-color: #0f2b46;
+            border-color: #0f2b46;
+            color: #ffffff;
+            font-weight: 600;
+            padding: 12px;
+            border-radius: 8px;
+            transition: all 0.3s ease;
+        }
+
+            .btn-giris:hover {
+                background-color: #1b3b6f;
+                border-color: #1b3b6f;
+                color: #ffffff;
+            }
+
+        @@media (max-width: 768px) {
+            .login-container {
+                flex-direction: column;
+            }
+
+            .login-left-side {
+                padding: 30px;
+            }
+
+            .login-right-side {
+                padding: 30px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="full-screen-wrapper">
+        <div class="login-container">
+
+            <!-- SOL TARAF: Büyütülmüş Logo ve Üniversite Bilgisi -->
+            <div class="login-left-side">
+                <div class="university-logo-wrapper">
+                    <img src="~/images/selcuk-logo.png" alt="Selçuk Üniversitesi Amblemi" onerror="this.style.display='none'; document.getElementById('yedek-ikon').style.display='block';" />
+                    <i id="yedek-ikon" class="fa-solid fa-graduation-cap fa-5x text-warning" style="display:none;"></i>
+                </div>
+                <h2 class="fw-bold mb-2">SELÇUK ÜNİVERSİTESİ</h2>
+                <h5 class="text-warning fw-semibold mb-3">Sınav Başarı Analiz Sistemi</h5>
+                <p class="small text-light opacity-75">Öğretim Elemanı ve Yönetim Bilgi Otomasyonu</p>
             </div>
-            <div class="mb-3">
-                <label asp-for="Sifre" class="form-label">Şifre</label>
-                <input asp-for="Sifre" class="form-control" />
-                <span asp-validation-for="Sifre" class="text-danger"></span>
+
+            <!-- SAĞ TARAF: Giriş Formu -->
+            <div class="login-right-side">
+                <div class="mb-4">
+                    <h4 class="fw-bold text-dark">Sisteme Giriş</h4>
+                    <p class="text-muted small">Lütfen kurumsal bilgilerinizi giriniz.</p>
+                </div>
+
+                @if (ViewBag.Hata != null)
+                {
+                    <div class="alert alert-danger py-2 small">@ViewBag.Hata</div>
+                }
+
+                <form asp-action="Login" method="post">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-secondary">Kullanıcı Adı / E-posta</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light"><i class="fa-solid fa-user text-muted"></i></span>
+                            <input type="text" name="email" class="form-control" placeholder="Örn: admin veya 233301003" required />
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label small fw-bold text-secondary">Şifre</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light"><i class="fa-solid fa-lock text-muted"></i></span>
+                            <input type="password" name="sifre" class="form-control" placeholder="••••••••" required />
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-giris w-100 shadow-sm mb-3">
+                        <i class="fa-solid fa-right-to-bracket me-2"></i> GİRİŞ
+                    </button>
+
+                    <div class="d-flex justify-content-between align-items-center">
+                        <a href="#" class="text-decoration-none small text-muted">Şifremi Unuttum</a>
+                        <!-- Kayıt Ol bağlantısı eklendi -->
+                        <a asp-action="Register" class="small text-decoration-none fw-bold text-primary">Kayıt Ol</a>
+                    </div>
+                </form>
             </div>
-            <div class="form-check mb-3">
-                <input asp-for="BeniHatirla" class="form-check-input" />
-                <label asp-for="BeniHatirla" class="form-check-label">Beni hatırla</label>
-            </div>
-            <button type="submit" class="btn btn-primary w-100">Giriş</button>
-        </form>
+
+        </div>
     </div>
-</div>
 
-@section Scripts {
-    <partial name="_ValidationScriptsPartial" />
-}
+</body>
+</html>

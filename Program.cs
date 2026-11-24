@@ -13,7 +13,7 @@ namespace SinavBasariAnalizSistemi
         {
             var builder = WebApplication.CreateBuilder(args);
 
-            // Bütün sayfalar giriþ ister (AccountController'da [AllowAnonymous] var)
+            // Bütün sayfalar giriþ ister (AccountController'da [AllowAnonymous] olmalý)
             builder.Services.AddControllersWithViews(options =>
             {
                 options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
@@ -47,14 +47,14 @@ namespace SinavBasariAnalizSistemi
 
             app.UseRouting();
 
-            app.UseAuthentication();   // "kimsin?"
-            app.UseAuthorization();    // "girebilir misin?"
+            app.UseAuthentication();   // "Kimsin?"
+            app.UseAuthorization();    // "Girebilir misin?"
 
             app.MapControllerRoute(
                 name: "default",
-                pattern: "{controller=Home}/{action=Index}/{id?}");
+                pattern: "{controller=Account}/{action=Login}/{id?}");
 
-            // Baþlangýç verisi: roller ve ilk yönetici hesabý
+            // Baþlangýç verisi: roller ve ilk yönetici/öðretim üyesi hesaplarý
             using (var scope = app.Services.CreateScope())
             {
                 var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
@@ -66,18 +66,34 @@ namespace SinavBasariAnalizSistemi
                         await roleManager.CreateAsync(new IdentityRole(rol));
                 }
 
+                // 1. Admin Hesabý
                 if (await userManager.FindByNameAsync("admin") == null)
                 {
                     var admin = new ApplicationUser
                     {
-                        UserName = "admin",
-                        Email = "admin@okul.local",
+                        UserName = "admin@selcuk.edu.tr",
+                        Email = "admin@selcuk.edu.tr",
                         AdSoyad = "Sistem Yöneticisi",
                         PersonelNo = "0001"
                     };
                     var sonuc = await userManager.CreateAsync(admin, "Admin123!");
                     if (sonuc.Succeeded)
                         await userManager.AddToRoleAsync(admin, "Admin");
+                }
+
+                // 2. Öðretim Üyesi / Helin Uçar Hesabý (Slayt uyumlu)
+                if (await userManager.FindByEmailAsync("helin.ucar@selcuk.edu.tr") == null)
+                {
+                    var ogretmen = new ApplicationUser
+                    {
+                        UserName = "helin.ucar@selcuk.edu.tr",
+                        Email = "helin.ucar@selcuk.edu.tr",
+                        AdSoyad = "Helin Uçar",
+                        PersonelNo = "2026"
+                    };
+                    var sonuc = await userManager.CreateAsync(ogretmen, "Suteknoloji2026!");
+                    if (sonuc.Succeeded)
+                        await userManager.AddToRoleAsync(ogretmen, "OgretimUyesi");
                 }
             }
 

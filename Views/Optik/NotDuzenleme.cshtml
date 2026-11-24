@@ -1,0 +1,119 @@
+﻿@{
+    ViewData["Title"] = "Yeni Sınav Girişi - 4. Adım";
+    var ders = ViewBag.Ders as SinavBasariAnalizSistemi.Models.Ders;
+    var ogrenciSinavlari = ViewBag.OgrenciSinavlari as List<SinavBasariAnalizSistemi.Models.OgrenciSinav> ?? new();
+}
+
+<div class="container py-4">
+    <!-- Üst Breadcrumb -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <span class="text-muted small">Ders Yönetimi / @ders?.DersAdi /</span>
+            <h5 class="fw-bold text-dark mb-0">Vize Sınavı - Not Düzenleme ve Harf Notları</h5>
+        </div>
+        <a asp-controller="Dersler" asp-action="Details" asp-route-id="@ders?.Id" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+            <i class="fa-solid fa-arrow-left me-1"></i> Sınavlara Dön
+        </a>
+    </div>
+
+    <!-- 5 Adımlı İlerleme Çubuğu -->
+    <div class="d-flex justify-content-center align-items-center mb-5 position-relative">
+        <div class="bg-light position-absolute" style="height: 2px; width: 70%; top: 20px; z-index: 1;"></div>
+
+        <div class="text-center position-relative mx-4" style="z-index: 2;">
+            <div class="rounded-circle d-flex align-items-center justify-content-center bg-success text-white fw-bold mb-2 mx-auto shadow-sm" style="width: 45px; height: 45px;"><i class="fa-solid fa-check"></i></div>
+            <span class="small text-muted">Dosya Yükleme</span>
+        </div>
+        <div class="text-center position-relative mx-4" style="z-index: 2;">
+            <div class="rounded-circle d-flex align-items-center justify-content-center bg-success text-white fw-bold mb-2 mx-auto shadow-sm" style="width: 45px; height: 45px;"><i class="fa-solid fa-check"></i></div>
+            <span class="small text-muted">Cevap Anahtarı</span>
+        </div>
+        <div class="text-center position-relative mx-4" style="z-index: 2;">
+            <div class="rounded-circle d-flex align-items-center justify-content-center bg-success text-white fw-bold mb-2 mx-auto shadow-sm" style="width: 45px; height: 45px;"><i class="fa-solid fa-check"></i></div>
+            <span class="small text-muted">Veri Eşleştirme</span>
+        </div>
+        <div class="text-center position-relative mx-4" style="z-index: 2;">
+            <div class="rounded-circle d-flex align-items-center justify-content-center bg-warning text-white fw-bold mb-2 mx-auto" style="width: 45px; height: 45px;">4</div>
+            <span class="small fw-bold text-dark">Not Düzenleme</span>
+        </div>
+        <div class="text-center position-relative mx-4" style="z-index: 2;">
+            <div class="rounded-circle d-flex align-items-center justify-content-center bg-white border text-muted fw-bold mb-2 mx-auto shadow-sm" style="width: 45px; height: 45px;">5</div>
+            <span class="small text-muted">Öğrenme Çıktıları</span>
+        </div>
+    </div>
+
+    <!-- İçerik Kartı ve Tablo -->
+    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h5 class="fw-bold text-dark mb-0">Not Düzenleme ve Harf Notu Dönüşümleri</h5>
+            <div class="d-flex gap-2">
+                <button class="btn btn-outline-secondary btn-sm rounded-pill px-3"><i class="fa-solid fa-file-arrow-up me-1"></i> Proje Notları Yükle</button>
+                <button class="btn btn-outline-warning btn-sm rounded-pill px-3 text-dark fw-semibold"><i class="fa-solid fa-plus me-1"></i> Bonus Ekle</button>
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th class="py-3">Öğrenci No</th>
+                        <th class="py-3">Ad Soyad</th>
+                        <th class="py-3 text-center">Ham Puan</th>
+                        <th class="py-3 text-center">Eklemeler</th>
+                        <th class="py-3 text-center">Düzeltilmiş Puan</th>
+                        <th class="py-3 text-center">Harf Notu</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (ogrenciSinavlari.Any())
+                    {
+                        @foreach (var item in ogrenciSinavlari)
+                        {
+                            decimal puan = item.NihaiPuan;
+                            string harfNotu = "FF";
+                            string badgeClass = "bg-danger";
+
+                            // Transkript Harf Notu Aralıkları (Selçuk Üniversitesi Kriterleri)
+                            if (puan >= 88) { harfNotu = "AA"; badgeClass = "bg-success"; }
+                            else if (puan >= 80) { harfNotu = "BA"; badgeClass = "bg-success"; }
+                            else if (puan >= 73) { harfNotu = "BB"; badgeClass = "bg-primary"; }
+                            else if (puan >= 66) { harfNotu = "CB"; badgeClass = "bg-primary"; }
+                            else if (puan >= 60) { harfNotu = "CC"; badgeClass = "bg-info text-dark"; }
+                            else if (puan >= 55) { harfNotu = "DC"; badgeClass = "bg-warning text-dark"; }
+                            else if (puan >= 50) { harfNotu = "DD"; badgeClass = "bg-warning text-dark"; }
+                            else if (puan >= 40) { harfNotu = "FD"; badgeClass = "bg-danger bg-opacity-75"; }
+                            else { harfNotu = "FF"; badgeClass = "bg-danger"; }
+
+                            <tr>
+                                <td class="fw-semibold">@item.Ogrenci?.OgrenciNo</td>
+                                <td>@item.Ogrenci?.AdSoyad</td>
+                                <td class="text-center">@item.HamPuan</td>
+                                <td class="text-center text-muted">@(item.BonusPuan > 0 ? $"+{item.BonusPuan}" : "-")</td>
+                                <td class="text-center fw-bold text-dark">@item.NihaiPuan</td>
+                                <td class="text-center">
+                                    <span class="badge @badgeClass px-3 py-2 rounded-pill">@harfNotu</span>
+                                </td>
+                            </tr>
+                        }
+                    }
+                    else
+                    {
+                        <tr>
+                            <td colspan="6" class="text-center py-4 text-muted">Bu sınav için henüz öğrenci sonucu bulunamadı.</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- İleri Butonu -->
+        <form asp-action="NotDuzenlemeIlerle" asp-route-id="@ders?.Id" method="post" class="d-flex justify-content-between mt-4 pt-3 border-top">
+            <a href="@Url.Action("VeriEslestirme", "Optik", new { id = ders?.Id })" class="btn btn-light rounded-pill px-4 py-2 fw-bold text-secondary border">
+                <i class="fa-solid fa-chevron-left me-1"></i> Geri
+            </a>
+            <button type="submit" class="btn btn-warning rounded-pill px-5 py-2 fw-bold text-dark border-0 shadow-sm" style="background-color: #ffc107;">
+                İleri (Öğrenme Çıktıları) <i class="fa-solid fa-chevron-right ms-1"></i>
+            </button>
+        </form>
+    </div>
+</div>

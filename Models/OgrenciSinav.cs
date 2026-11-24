@@ -19,7 +19,7 @@ namespace SinavBasariAnalizSistemi.Models
         public int SinavId { get; set; }
         public Sinav Sinav { get; set; } = null!;
         public int OgrenciId { get; set; }
-        public Ogrenci Ogrenci { get; set; } = new();
+        public Ogrenci Ogrenci { get; set; } = null!;
         public List<OgrenciCevap> OgrenciCevaplari { get; set; } = new();
     }
 

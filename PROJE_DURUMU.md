@@ -30,22 +30,21 @@ Migration'lar uygulandı: IlkOlusturma, PuanHassasiyetiDuzelt, KalanTablolarDuze
 ## 5. Optik dosya formatı
 Örnek satır: `233301003 V HelinUçar AABCDBDC...` (no 9 karakter, sınav türü harfi V/F/B, ad soyad, kitapçık harfi + 25 cevap). Cevap anahtarı satırı: öğrenci no alanı xxxxxxxxx. Konumlar ayarlanabilir olacak. Açık: boş ve çift işaretleme dosyada nasıl yazılıyor (hocaya sorulacak).
 
-## 6. Durum ve Tamamlananlar (✔)
-- ✔ Veritabanı mimarisi, ilişkiler ve migration'lar eksiksiz kuruldu.
-- ✔ Ders CRUD ve Sınav yönetim ekranları tamamlandı.
-- ✔ Soru satırlarının otomatik oluşturulması ve kitapçık kuralları oturtuldu.
-- ✔ Metin tabanlı Cevap Anahtarı girişi yapıldı.
-- ✔ `DersOgrenci` tablosu migration ile eklendi.
-- ✔ `ClosedXML` kütüphanesi ile Excel (.xlsx) Sınıf Listesi okuma ve `MemoryStream` ile RAM üzerinden veritabanına aktarma işlemi başarıyla kodlandı.
+## 6. Tamamlanan Kritik Modüller (✔)
+- ✔ Veritabanı mimarisi (Unique Index ve Restrict kısıtları).
+- ✔ Ders ve Sınav CRUD, Otomatik 25 Soru Üretimi ve Cevap Anahtarı entegrasyonu.
+- ✔ `DersOgrenci` tablosu ve Excel (.xlsx) Sınıf Listesi okuma modülü (`ClosedXML`).
+- ✔ Optik Yükleme Puanlama Motoru (Çoklu kitapçık, sütun kayması koruması, hayalet öğrenci engelleme).
+- ✔ EF Core Ghost Entity çakışmalarına karşı zırhlı `ChangeTracker` yönetimi.
+- ✔ Sonuç Sayfası Arayüzü: Başarı ortalaması, girenler/girmeyenler istatistiği, dinamik UI rozetleri.
+- ✔ **(YENİ)** Chart.js ile Soru Bazlı Doğru Cevaplanma Oranı grafiği entegre edildi.
 
-## 7. Vize Planı (Cuma Öncesi Kalanlar)
-KARAR: AI ve Identity (Giriş) vize sonrasına (finale) bırakıldı. Vizede "çalışan ve hatasız akış" gösterilecek.
-Sunum akışı: Ders ekle > Sınav oluştur (25 soru) > Cevap anahtarı gir > Excel Sınıf Listesi Yükle > Optik okut > Sonuç Göster.
-1. Optik Yükleme kodunun Sınıf listesiyle eşleştirilmesi (Girdi / Girmedi / Eşleşmeyen ayrımı).
-2. Puanlama (DogruMu, AlinanPuan, HamPuan).
-3. Sonuç sayfası: Öğrenci listesi, ortalama, temiz UI. (Yetişirse Chart.js grafik).
-Kesme kuralı: Bir iş süresinin 1,5 katına çıkarsa en basit hâliyle bırakıp ilerle.
-
+## 7. Sonrası (Vize Sonrası / Final Aşaması)
+- Identity girişi (Kullanıcı Rolleri) ve Şifre Sıfırlama.
+- Öğrenme Çıktıları (ÖÇ) eşleştirmesi.
+- Harf notu algoritmaları ve Açık Uçlu Puan girişi.
+- Yapay Zeka (AI) API yorumlaması.
+- 
 ## 8. Sonrası (Final Aşaması)
 Identity girişi (ApplicationUser dönüştürülecek), ÖÇ eşleştirme, harf notu hesaplamaları, açık uçlu puan girişi, şifre sıfırlama onayı, AI yorumu.
 

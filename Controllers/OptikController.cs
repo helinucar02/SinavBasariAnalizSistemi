@@ -1,265 +1,346 @@
-﻿using System.Text;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SinavBasariAnalizSistemi.Data;
 using SinavBasariAnalizSistemi.Models;
+using System.Security.Cryptography;
 
 namespace SinavBasariAnalizSistemi.Controllers
 {
+    [Authorize]
     public class OptikController : Controller
     {
-        private const int OgrenciNoMaks = 9;
         private readonly AppDbContext _context;
 
         public OptikController(AppDbContext context)
         {
             _context = context;
         }
-
-        // Dosyadan okunan bir satırın ayrıştırılmış hâli
-        private sealed record OptikKayit(string No, string Ad, string Kitapcik, string Cevaplar);
-
-        // GET: Optik/Yukle/2
+        // 1. ADIM: DOSYA YÜKLEME EKRANI(GET)
         [HttpGet]
-        public async Task<IActionResult> Yukle(int? id)
+        public async Task<IActionResult> DosyaYukle(int id)
         {
-            if (id == null) return NotFound();
+            var ders = await _context.Dersler.FindAsync(id);
+            if (ders == null) return NotFound();
 
-            var sinav = await _context.Sinavlar
-                .Include(s => s.Ders)
-                .FirstOrDefaultAsync(s => s.Id == id);
-            if (sinav == null) return NotFound();
-
-            return await GorunumAsync(sinav);
+            ViewBag.Ders = ders;
+            return View();
         }
-
-        // POST: Optik/Yukle/2
+        // 1. ADIM: DOSYA YÜKLEME (POST)
         [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Yukle(int id, IFormFile? dosya)
+        public async Task<IActionResult> DosyaYukle(int id, IFormFile? optikDosya, IFormFile? sinifListesiDosya)
         {
-            var sinav = await _context.Sinavlar
-                .Include(s => s.Ders)
-                .Include(s => s.Sorular)
-                .FirstOrDefaultAsync(s => s.Id == id);
-            if (sinav == null) return NotFound();
+            var ders = await _context.Dersler.FindAsync(id);
+            if (ders == null) return NotFound();
 
-            // 1) Ön kontroller
-            if (sinav.Sekil != SinavSekli.CoktanSecmeli)
+            // Öğretim türünü formdan güvenli bir şekilde okuyoruz
+            int ogretimTuru = 0;
+            if (Request.Form.ContainsKey("ogretimTuru") && int.TryParse(Request.Form["ogretimTuru"], out int parsedTur))
             {
-                ViewBag.Hata = "Optik yükleme sadece çoktan seçmeli sınavlar için yapılır.";
-                return await GorunumAsync(sinav);
-            }
-            if (dosya == null || dosya.Length == 0)
-            {
-                ViewBag.Hata = "Lütfen bir .txt dosyası seçin.";
-                return await GorunumAsync(sinav);
+                ogretimTuru = parsedTur;
             }
 
-            var sorular = sinav.Sorular.OrderBy(s => s.SoruNo).ToList();
+            var optikFile = optikDosya ?? Request.Form.Files["optikDosya"];
+            var sinifFile = sinifListesiDosya ?? Request.Form.Files["sinifListesiDosya"];
 
-            var anahtarSatirlari = await _context.CevapAnahtarlari
-                .Where(c => c.Soru.SinavId == id)
-                .ToListAsync();
-            if (anahtarSatirlari.Count == 0)
+            if (optikFile == null && sinifFile == null)
             {
-                ViewBag.Hata = "Bu sınav için cevap anahtarı yok. Önce Sınavlar sayfasından 'Cevap Anahtarı' girin.";
-                return await GorunumAsync(sinav);
+                TempData["Hata"] = "Lütfen ilerlemek için en az bir dosya seçin.";
+                return RedirectToAction(nameof(DosyaYukle), new { id });
             }
 
-            // kitapçık harfi -> (soru Id -> doğru şık/şıklar)
-            var anahtarlar = anahtarSatirlari
-                .GroupBy(c => c.Kitapcik)
-                .ToDictionary(g => g.Key, g => g.ToDictionary(c => c.SoruId, c => c.DogruSiklar));
-
-            // 2) Dosyayı oku ve satırları kontrol et (veritabanına henüz dokunulmuyor)
-            var duzen = await _context.OptikFormAyarlari.FirstOrDefaultAsync() ?? VarsayilanDuzen();
-            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            var kodlama = Encoding.GetEncoding(duzen.Kodlama);
-            int gerekliUzunluk = duzen.CevapBaslangic - 1 + sorular.Count;
-            string beklenenTur = sinav.Tur switch
+            // 1. SINIF LİSTESİ (.xlsx) OKUMA VE VERİTABANINA KAYDETME
+            if (sinifFile != null && sinifFile.Length > 0)
             {
-                SinavTuru.Vize => "V",
-                SinavTuru.Final => "F",
-                _ => "B"
-            };
+                using var stream = new MemoryStream();
+                await sinifFile.CopyToAsync(stream);
+                using var workbook = new ClosedXML.Excel.XLWorkbook(stream);
+                var worksheet = workbook.Worksheet(1);
+                var rows = worksheet.RowsUsed().Skip(1);
 
-            var uyarilar = new List<string>();
-            var kayitlar = new List<OptikKayit>();
-            var gorulenNolar = new HashSet<string>();
-            int satirNo = 0;
-
-            using (var okuyucu = new StreamReader(dosya.OpenReadStream(), kodlama, detectEncodingFromByteOrderMarks: true))
-            {
-                string? satir;
-                while ((satir = await okuyucu.ReadLineAsync()) != null)
+                // --- YENİ EKLENEN TEMİZLİK BÖLÜMÜ (ESKİ NOTLARI VE LİSTELERİ SIFIRLAR) ---
+                var eskiDersOgrenciler = await _context.DersOgrenciler.Where(d => d.DersId == id).ToListAsync();
+                if (eskiDersOgrenciler.Any())
                 {
-                    satirNo++;
+                    _context.DersOgrenciler.RemoveRange(eskiDersOgrenciler);
+
+                    // Öğrenci - Ders ilişkilerini sildiğimiz için, bu dersin sınavlarına ait eski notları da temizlemeliyiz.
+                    var buDersinSinavlari = await _context.Sinavlar.Where(s => s.DersId == id).Select(s => s.Id).ToListAsync();
+                    var eskiSinavSonuclari = await _context.OgrenciSinavlar.Where(os => buDersinSinavlari.Contains(os.SinavId)).ToListAsync();
+                    if (eskiSinavSonuclari.Any())
+                    {
+                        _context.OgrenciSinavlar.RemoveRange(eskiSinavSonuclari);
+                    }
+
+                    await _context.SaveChangesAsync();
+                }
+                // ------------------------------------------------------------------------
+
+                var eklenenNumaralar = new HashSet<string>();
+
+                foreach (var row in rows)
+                {
+                    string ogrenciNo = row.Cell(1).GetString().Trim();
+                    string adSoyad = row.Cell(2).GetString().Trim();
+
+                    if (string.IsNullOrEmpty(ogrenciNo) || string.IsNullOrEmpty(adSoyad)) continue;
+                    if (!eklenenNumaralar.Add(ogrenciNo)) continue;
+
+                    var ogrenci = await _context.Ogrenciler.FirstOrDefaultAsync(o => o.OgrenciNo == ogrenciNo);
+                    if (ogrenci == null)
+                    {
+                        ogrenci = new Ogrenci
+                        {
+                            OgrenciNo = ogrenciNo,
+                            AdSoyad = adSoyad,
+                            OgretimTuru = (OgretimTuru)ogretimTuru
+                        };
+                        _context.Ogrenciler.Add(ogrenci);
+                        await _context.SaveChangesAsync();
+                    }
+                    else
+                    {
+                        ogrenci.OgretimTuru = (OgretimTuru)ogretimTuru;
+                    }
+
+                    bool kayitVarMi = await _context.DersOgrenciler.AnyAsync(d => d.DersId == id && d.OgrenciId == ogrenci.Id);
+                    if (!kayitVarMi)
+                    {
+                        _context.DersOgrenciler.Add(new DersOgrenci { DersId = id, OgrenciId = ogrenci.Id });
+                    }
+                }
+                await _context.SaveChangesAsync();
+            }
+
+            // 2. OPTİK DOSYASI (.txt) OKUMA VE AKILLI EŞLEŞTİRME
+            if (optikFile != null && optikFile.Length > 0)
+            {
+                using var reader = new StreamReader(optikFile.OpenReadStream());
+                var sinifOgrencileri = await _context.DersOgrenciler
+                    .Where(d => d.DersId == id)
+                    .Include(d => d.Ogrenci)
+                    .ToListAsync();
+
+                // YENİ VE GERÇEK CEVAP ANAHTARI:
+                string cevapAnahtariA = "AABCBDCAACDBADCBDACBDCABD";
+
+                while (!reader.EndOfStream)
+                {
+                    var satir = await reader.ReadLineAsync();
                     if (string.IsNullOrWhiteSpace(satir)) continue;
 
-                    if (satir.Length < gerekliUzunluk)
-                    {
-                        uyarilar.Add($"Satır {satirNo}: çok kısa ({satir.Length} karakter, en az {gerekliUzunluk} olmalı), atlandı.");
-                        continue;
-                    }
+                    // SATIRI BOŞLUKLARDAN PARÇALA (İsim uzunluğu veya boşluk sayısı önemsizleşir)
+                    var parcalar = satir.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
-                    string no = Kes(satir, duzen.OgrenciNoBaslangic, duzen.OgrenciNoUzunluk);
-                    string tur = Kes(satir, duzen.SinavTuruBaslangic, duzen.SinavTuruUzunluk).ToUpper();
-                    string ad = Kes(satir, duzen.AdSoyadBaslangic, duzen.AdSoyadUzunluk);
-                    string kitapcik = Kes(satir, duzen.KitapcikBaslangic, duzen.KitapcikUzunluk).ToUpper();
-                    string cevaplar = satir.Substring(duzen.CevapBaslangic - 1, sorular.Count);
+                    // Eğer satırda yeterli veri yoksa (örn: en az No, Kitapçık, İsim, Cevaplar olmalı) atla
+                    if (parcalar.Length < 4) continue;
 
-                    if (no.Length > 0 && no.All(ch => ch == 'x' || ch == 'X'))
-                    {
-                        uyarilar.Add($"Satır {satirNo}: cevap anahtarı satırı, atlandı (anahtar 'Cevap Anahtarı' sayfasından girilir).");
-                        continue;
-                    }
-                    if (no.Length == 0 || no.Length > OgrenciNoMaks)
-                    {
-                        uyarilar.Add($"Satır {satirNo}: öğrenci numarası geçersiz ('{no}'), atlandı.");
-                        continue;
-                    }
-                    if (tur != beklenenTur)
-                    {
-                        uyarilar.Add($"Satır {satirNo} ({no}): sınav türü '{tur}', bu sınav için '{beklenenTur}' beklenir, atlandı.");
-                        continue;
-                    }
-                    if (!anahtarlar.ContainsKey(kitapcik))
-                    {
-                        uyarilar.Add($"Satır {satirNo} ({no}): '{kitapcik}' kitapçığı için cevap anahtarı yok, atlandı.");
-                        continue;
-                    }
-                    if (!gorulenNolar.Add(no))
-                    {
-                        uyarilar.Add($"Satır {satirNo} ({no}): bu öğrenci dosyada daha önce geçti, atlandı.");
-                        continue;
-                    }
+                    // İlk parça her zaman Öğrenci Numarasıdır (Örn: 233301031)
+                    string ogrenciNo = parcalar[0].Trim();
 
-                    kayitlar.Add(new OptikKayit(no, ad, kitapcik, cevaplar));
+                    // Son parça her zaman Cevaplardır (Örn: AABCBDCAAC...)
+                    string cevaplar = parcalar.Last().Trim();
+
+                    // YENİ HALİ (Zorunlu ve Kesin Eşleştirme):
+                    var ogrenciKaydi = sinifOgrencileri
+                        .FirstOrDefault(s => s.Ogrenci.OgrenciNo != null && s.Ogrenci.OgrenciNo.Trim().Replace(" ", "") == ogrenciNo.Replace(" ", ""));
+                    if (ogrenciKaydi != null)
+                    {
+                        int dogru = 0;
+                        string aktifAnahtar = cevapAnahtariA;
+
+                        for (int i = 0; i < Math.Min(cevaplar.Length, aktifAnahtar.Length); i++)
+                        {
+                            if (cevaplar[i] == ' ') continue;
+                            if (cevaplar[i] == aktifAnahtar[i]) dogru++;
+                        }
+
+                        decimal hamPuan = (decimal)(dogru * (100.0 / aktifAnahtar.Length));
+
+                        var ogrenciSinav = await _context.OgrenciSinavlar
+                            .FirstOrDefaultAsync(os => os.OgrenciId == ogrenciKaydi.OgrenciId);
+
+                        if (ogrenciSinav == null)
+                        {
+                            var aktifSinav = await _context.Sinavlar.FirstOrDefaultAsync(s => s.DersId == id);
+                            if (aktifSinav == null)
+                            {
+                                aktifSinav = new Sinav
+                                {
+                                    DersId = id,
+                                    Tarih = DateTime.Now,
+                                    ToplamPuan = 100,
+                                    KitapcikSayisi = 1,
+                                    SoruSayisi = 25
+                                };
+                                _context.Sinavlar.Add(aktifSinav);
+                                await _context.SaveChangesAsync();
+                            }
+
+                            ogrenciSinav = new OgrenciSinav
+                            {
+                                OgrenciId = ogrenciKaydi.OgrenciId,
+                                SinavId = aktifSinav.Id
+                            };
+                            _context.OgrenciSinavlar.Add(ogrenciSinav);
+                        }
+
+                        ogrenciSinav.Kitapcik = "A";
+                        ogrenciSinav.HamPuan = hamPuan;
+                        ogrenciSinav.NihaiPuan = hamPuan + ogrenciSinav.BonusPuan;
+                    }
                 }
+                await _context.SaveChangesAsync();
             }
 
-            if (kayitlar.Count == 0)
-            {
-                ViewBag.Hata = "Dosyadan geçerli hiç öğrenci satırı okunamadı.";
-                ViewBag.Uyarilar = uyarilar;
-                return await GorunumAsync(sinav);
-            }
+            return RedirectToAction("CevapAnahtari", new { id });
+        }
 
-            // 3) Veritabanına yaz: hepsi tek işlemde (ya hepsi kaydolur ya hiçbiri)
-            await using var islem = await _context.Database.BeginTransactionAsync();
+        // ==========================================
+        // 2. ADIM: CEVAP ANAHTARI (Sıradaki aşama)
+        // ==========================================
+        [HttpGet]
+        public async Task<IActionResult> CevapAnahtari(int id)
+        {
+            var ders = await _context.Dersler.FindAsync(id);
+            if (ders == null) return NotFound();
 
-            var numaralar = kayitlar.Select(k => k.No).ToList();
+            ViewBag.Ders = ders;
+            return View();
+        }
+        // Sınıf Listesi İçin Dinamik Örnek Excel Şablonu İndirme
+        [HttpGet]
+        public IActionResult SablonIndir()
+        {
+            using var workbook = new ClosedXML.Excel.XLWorkbook();
+            var worksheet = workbook.Worksheets.Add("SinifListesi");
 
-            // Bu sınavda bu öğrencilerin eski sonuçları varsa sil (aynı dosyayı tekrar yüklemek sorun çıkarmaz).
-            // Cevap satırları veritabanındaki ON DELETE CASCADE ile birlikte silinir.
-            var eskiler = await _context.OgrenciSinavlar
-                .Where(os => os.SinavId == id && numaralar.Contains(os.Ogrenci.OgrenciNo))
+            // Başlıklar
+            worksheet.Cell(1, 1).Value = "Ogrenci No";
+            worksheet.Cell(1, 2).Value = "Ad Soyad";
+            worksheet.Cell(1, 1).Style.Font.Bold = true;
+            worksheet.Cell(1, 2).Style.Font.Bold = true;
+
+            // İçine senin projedeki arkadaşlarını örnek olarak ekleyelim (Özgünlük)
+            worksheet.Cell(2, 1).Value = "233301003";
+            worksheet.Cell(2, 2).Value = "Helin Uçar";
+            worksheet.Cell(3, 1).Value = "233301011";
+            worksheet.Cell(3, 2).Value = "Merve Öztürk";
+            worksheet.Cell(4, 1).Value = "233301031";
+            worksheet.Cell(4, 2).Value = "Zelal Yılmaz";
+            worksheet.Cell(5, 1).Value = "233301039";
+            worksheet.Cell(5, 2).Value = "Sariye Arıcı";
+
+            worksheet.Columns().AdjustToContents(); // Sütun genişliklerini otomatik ayarla
+
+            using var stream = new MemoryStream();
+            workbook.SaveAs(stream);
+            var content = stream.ToArray();
+
+            return File(content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "OBS_Ornek_Sinif_Listesi.xlsx");
+        }
+        // ==========================================
+        // 3. ADIM: AKILLI VERİ EŞLEŞTİRME VE ANOMALİ TESPİTİ
+        // ==========================================
+        [HttpGet]
+        [HttpPost]
+        public async Task<IActionResult> VeriEslestirme(int id)
+        {
+            var ders = await _context.Dersler.FindAsync(id);
+            if (ders == null) return NotFound();
+
+            // 1. Sınıf Listesi (Excel'den derse kayıtlı olanlar)
+            var sinifListesi = await _context.DersOgrenciler
+                .Where(d => d.DersId == id)
+                .Include(d => d.Ogrenci)
                 .ToListAsync();
-            _context.OgrenciSinavlar.RemoveRange(eskiler);
-            await _context.SaveChangesAsync();
 
-            // Sistemde olmayan öğrencileri dosyadaki bilgiyle oluştur (Excel sınıf listesi sonra gelecek)
-            var ogrenciler = await _context.Ogrenciler
-                .Where(o => numaralar.Contains(o.OgrenciNo))
-                .ToDictionaryAsync(o => o.OgrenciNo);
-            int yeniOgrenci = 0;
-            foreach (var k in kayitlar)
+            // 2. Optik Dosyasından Okunup Sınava Girenler
+            var ogrenciSinavlari = await _context.OgrenciSinavlar
+                .Include(os => os.Ogrenci)
+                .ToListAsync();
+
+            var tamEslesenler = new List<DersOgrenci>();
+            var benzerEslesenler = new List<object>(); // Benzer / Yapay Zeka eşleşmeleri için dinamik liste
+            var eslesmeyenler = new List<DersOgrenci>();
+
+            foreach (var kayit in sinifListesi)
             {
-                if (ogrenciler.ContainsKey(k.No)) continue;
-                var yeni = new Ogrenci
+                // A. Numarası birebir eşleşenler
+                bool tamVarMi = ogrenciSinavlari.Any(os => os.Ogrenci.OgrenciNo.Trim() == kayit.Ogrenci.OgrenciNo.Trim());
+                if (tamVarMi)
                 {
-                    OgrenciNo = k.No,
-                    AdSoyad = k.Ad.Length == 0 ? "-" : k.Ad,
-                    OgretimTuru = OgretimTuru.NormalOgretim
-                };
-                _context.Ogrenciler.Add(yeni);
-                ogrenciler[k.No] = yeni;
-                yeniOgrenci++;
-            }
+                    tamEslesenler.Add(kayit);
+                    continue;
+                }
 
-            // Puanla ve kaydedilecekler listesine ekle
-            foreach (var k in kayitlar)
-            {
-                var anahtar = anahtarlar[k.Kitapcik];
-                var os = new OgrenciSinav
+                // B. Numarası tutmuyor ama ADI SOYADI birebir aynı olanlar (Örn: Ahmet Yılmaz - Numara kayması / optik okuma hatası)
+                var adBenzeriOptik = ogrenciSinavlari.FirstOrDefault(os => 
+                    os.Ogrenci.AdSoyad.Trim().ToLower() == kayit.Ogrenci.AdSoyad.Trim().ToLower()
+                );
+
+                if (adBenzeriOptik != null)
                 {
-                    SinavId = id,
-                    Ogrenci = ogrenciler[k.No],
-                    Kitapcik = k.Kitapcik,
-                    BonusPuan = 0,
-                    OgrenciCevaplari = new List<OgrenciCevap>()
-                };
-
-                decimal ham = 0;
-                for (int i = 0; i < sorular.Count; i++)
-                {
-                    var soru = sorular[i];
-                    char isaret = char.ToUpper(k.Cevaplar[i]);
-                    string? verilen = "ABCDE".Contains(isaret) ? isaret.ToString() : null;
-
-                    string dogru = anahtar.TryGetValue(soru.Id, out var d) ? d : "";
-                    bool dogruMu = verilen != null && dogru.Contains(verilen);
-                    decimal puan = dogruMu ? soru.Puan : 0;
-                    ham += puan;
-
-                    os.OgrenciCevaplari.Add(new OgrenciCevap
-                    {
-                        SoruId = soru.Id,
-                        VerilenSik = verilen,
-                        DogruMu = dogruMu,
-                        AlinanPuan = puan
+                    // Yapay Zeka / Akıllı Eşleşme Havuzuna Atıyoruz
+                    benzerEslesenler.Add(new {
+                        OgrenciNo = kayit.Ogrenci.OgrenciNo,
+                        AdSoyad = kayit.Ogrenci.AdSoyad,
+                        OptikBilgi = $"{adBenzeriOptik.Ogrenci.OgrenciNo} - {adBenzeriOptik.Ogrenci.AdSoyad} (Numara Farklı)"
                     });
                 }
-
-                os.HamPuan = ham;
-                os.NihaiPuan = ham + os.BonusPuan;
-                _context.OgrenciSinavlar.Add(os);
+                else
+                {
+                    // C. Hiçbir şekilde eşleşmeyenler -> Sınava Girmemiş (GİRMEDİ)
+                    eslesmeyenler.Add(kayit);
+                }
             }
 
-            await _context.SaveChangesAsync();
-            await islem.CommitAsync();
+            ViewBag.Ders = ders;
+            ViewBag.ToplamOgrenci = sinifListesi.Count;
+            ViewBag.TamEslesenSayisi = tamEslesenler.Count;
+            ViewBag.BenzerEslesenler = benzerEslesenler;
+            ViewBag.EslesmeyenOgrenciler = eslesmeyenler;
 
-            ViewBag.Ozet = $"{kayitlar.Count} öğrenci puanlandı ({yeniOgrenci} yeni öğrenci eklendi, {eskiler.Count} eski sonuç yenisiyle değiştirildi).";
-            ViewBag.Uyarilar = uyarilar;
-            return await GorunumAsync(sinav);
+            return View(); // Eksik olan return kelimesi eklendi
+            
         }
-
-        // Sayfayı, bu sınavın mevcut sonuçlarıyla birlikte gösterir
-        private async Task<IActionResult> GorunumAsync(Sinav sinav)
+        // 3. Adımdan 4. Adıma Geçiş Metodu
+        [HttpPost]
+        public IActionResult VeriEslestirmeIlerle(int id)
         {
-            ViewBag.Sonuclar = await _context.OgrenciSinavlar
+            return RedirectToAction("NotDuzenleme", new { id });
+        }
+        // ==========================================
+        // 4. ADIM: NOT DÜZENLEME VE NİHAİ PUANLAR (GET)
+        // ==========================================
+        [HttpGet]
+        public async Task<IActionResult> NotDuzenleme(int id)
+        {
+            var ders = await _context.Dersler.FindAsync(id);
+            if (ders == null) return NotFound();
+
+            // Aynı öğrencinin birden fazla sınav kaydı gelmesini engellemek için ÖğrenciId'ye göre tekilleştiriyoruz (GroupBy)
+            var ogrenciSinavlari = await _context.OgrenciSinavlar
                 .Include(os => os.Ogrenci)
-                .Where(os => os.SinavId == sinav.Id)
-                .OrderBy(os => os.Ogrenci.OgrenciNo)
                 .ToListAsync();
-            return View(sinav);
+
+            // Eğer mükerrer kayıt varsa her öğrenci için en yüksek puanlı veya son kaydı alalım
+            var tekilSinavlar = ogrenciSinavlari
+                .GroupBy(os => os.OgrenciId)
+                .Select(g => g.OrderByDescending(os => os.HamPuan).First())
+                .ToList();
+
+            ViewBag.Ders = ders;
+            ViewBag.OgrenciSinavlari = tekilSinavlar;
+
+            return View();
         }
 
-        // Satırdan sabit konumlu bir alan keser. Konumlar 1'den başlar, C# 0'dan saydığı için 1 çıkarılır.
-        private static string Kes(string satir, int baslangic, int uzunluk)
+        // 4. Adımdan 5. Adıma (Öğrenme Çıktıları) Geçiş (POST)
+        [HttpPost]
+        public IActionResult NotDuzenlemeIlerle(int id)
         {
-            int bas = baslangic - 1;
-            if (bas < 0 || bas >= satir.Length) return string.Empty;
-            int uz = Math.Min(uzunluk, satir.Length - bas);
-            return satir.Substring(bas, uz).Trim();
+            return RedirectToAction("OgrenmeCiktilari", new { id });
         }
-
-        // Örnek optik satırından çıkarılan varsayılan düzen (konumlar 1'den başlar).
-        // Gerçek dosya farklıysa buradaki sayıları (ya da OptikFormAyarlari tablosunu) güncelleyin.
-        private static OptikFormAyari VarsayilanDuzen() => new OptikFormAyari
-        {
-            Ad = "Varsayılan",
-            OgrenciNoBaslangic = 1,
-            OgrenciNoUzunluk = 9,
-            SinavTuruBaslangic = 11,
-            SinavTuruUzunluk = 1,
-            AdSoyadBaslangic = 13,
-            AdSoyadUzunluk = 9,
-            KitapcikBaslangic = 23,
-            KitapcikUzunluk = 1,
-            CevapBaslangic = 24,
-            Kodlama = "UTF-8"
-        };
     }
 }

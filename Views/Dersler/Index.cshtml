@@ -1,53 +1,96 @@
 ﻿@model IEnumerable<SinavBasariAnalizSistemi.Models.Ders>
 
 @{
-    ViewData["Title"] = "Index";
+    ViewData["Title"] = "Ders Panosu";
 }
 
-<h1>Index</h1>
+<div class="container-fluid py-4 px-4 mb-5">
+    <!-- Üst Filtre Alanı (İşlevselleştirilmiş) -->
+    <div class="d-flex align-items-center mb-4 gap-3">
+        <label class="fw-bold text-secondary small">Akademik Yıl:</label>
+        <div style="width: 200px;">
+            <select id="akademikYilSecim" class="form-select form-select-sm rounded-3 shadow-sm border-0 bg-white" onchange="dersleriFiltrele()">
+                <option value="Tumu">Tümü</option>
+                <option value="2026-2027" selected>2026-2027</option>
+                <option value="2025-2026">2025-2026</option>
+            </select>
+        </div>
+    </div>
 
-<p>
-    <a asp-action="Create">Create New</a>
-</p>
-<table class="table">
-    <thead>
-        <tr>
-            <th>
-                @Html.DisplayNameFor(model => model.DersAdi)
-            </th>
-            <th>
-                @Html.DisplayNameFor(model => model.DersKodu)
-            </th>
-            <th>
-                @Html.DisplayNameFor(model => model.AkademikYil)
-            </th>
-            <th>
-                @Html.DisplayNameFor(model => model.Donem)
-            </th>
-            <th></th>
-        </tr>
-    </thead>
-    <tbody>
-@foreach (var item in Model) {
-        <tr>
-            <td>
-                @Html.DisplayFor(modelItem => item.DersAdi)
-            </td>
-            <td>
-                @Html.DisplayFor(modelItem => item.DersKodu)
-            </td>
-            <td>
-                @Html.DisplayFor(modelItem => item.AkademikYil)
-            </td>
-            <td>
-                @Html.DisplayFor(modelItem => item.Donem)
-            </td>
-            <td>
-                <a asp-action="Edit" asp-route-id="@item.Id">Edit</a> |
-                <a asp-action="Details" asp-route-id="@item.Id">Details</a> |
-                <a asp-action="Delete" asp-route-id="@item.Id">Delete</a>
-            </td>
-        </tr>
-}
-    </tbody>
-</table>
+    <!-- Ders Kartları Grid Yapısı -->
+    <div class="row g-4" id="derslerListesi">
+        @if (Model != null && Model.Any())
+        {
+            @foreach (var ders in Model)
+            {
+                // Veritabanındaki akademik yılı karta data attribute olarak ekliyoruz
+                <div class="col-md-4 col-lg-3 ders-kart" data-yil="@ders.AkademikYil">
+                    <a asp-action="Details" asp-route-id="@ders.Id" class="text-decoration-none">
+                        <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100 position-relative course-card">
+                            <div class="d-flex align-items-center gap-3 mb-2">
+                                <div class="bg-warning bg-opacity-25 text-warning p-2 rounded-3 d-flex align-items-center justify-content-center" style="width: 45px; height: 45px;">
+                                    <i class="fa-solid fa-book fa-lg"></i>
+                                </div>
+                                <div>
+                                    <h6 class="fw-bold text-dark mb-0">@ders.DersKodu</h6>
+                                </div>
+                            </div>
+                            <div class="mt-2">
+                                <p class="text-muted small mb-0 text-truncate">@ders.DersAdi</p>
+                                <span class="badge bg-light text-secondary border mt-2" style="font-size: 0.75rem;">@ders.AkademikYil</span>
+                            </div>
+                        </div>
+                    </a>
+                </div>
+            }
+        }
+        else
+        {
+            <div class="col-12 text-center py-5">
+                <p class="text-muted">Henüz kayıtlı bir dersiniz bulunmuyor.</p>
+            </div>
+        }
+    </div>
+
+    <!-- Yeni Ders Ekle Butonu -->
+    <div class="d-flex justify-content-end mt-5">
+        <a asp-action="Create" class="btn btn-warning rounded-pill px-4 py-2 fw-bold shadow-sm d-inline-flex align-items-center gap-2 text-dark" style="background-color: #ffc107; border: none;">
+            <i class="fa-solid fa-plus"></i> Yeni Ders Ekle
+        </a>
+    </div>
+</div>
+
+<style>
+    .course-card {
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        border-left: 4px solid #ffc107 !important;
+    }
+
+        .course-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.08) !important;
+        }
+</style>
+
+<script>
+    // Akademik yıla göre kartları filtreleme fonksiyonu
+    function dersleriFiltrele() {
+        var secilenYil = document.getElementById('akademikYilSecim').value;
+        var kartlar = document.querySelectorAll('.ders-kart');
+
+        kartlar.forEach(function(kart) {
+            var dersYili = kart.getAttribute('data-yil');
+
+            if (secilenYil === 'Tumu' || dersYili === secilenYil) {
+                kart.style.display = 'block'; // Göster
+            } else {
+                kart.style.display = 'none';  // Gizle
+            }
+        });
+    }
+
+    // Sayfa yüklendiğinde varsayılan filtreyi çalıştır
+    document.addEventListener("DOMContentLoaded", function() {
+        dersleriFiltrele();
+    });
+</script>

@@ -1,0 +1,117 @@
+﻿@{
+    ViewData["Title"] = "Yeni Sınav Girişi - 1. Adım";
+    var ders = ViewBag.Ders as SinavBasariAnalizSistemi.Models.Ders;
+}
+
+<div class="container py-4">
+    <!-- Üst Breadcrumb -->
+    <div class="text-muted small mb-4">
+        Sınav Değerlendirme Sistemi &gt; @ders?.DersAdi &gt; Vize &gt; <span class="text-dark fw-bold">Yeni Sınav Girişi</span>
+    </div>
+
+    <!-- 5 Adımlı İlerleme Çubuğu -->
+    <div class="d-flex justify-content-center align-items-center mb-5 position-relative">
+        <div class="bg-light position-absolute" style="height: 2px; width: 70%; top: 20px; z-index: 1;"></div>
+
+        <!-- 1. Adım (Aktif) -->
+        <div class="text-center position-relative mx-4" style="z-index: 2;">
+            <div class="rounded-circle d-flex align-items-center justify-content-center bg-warning text-white fw-bold mb-2 mx-auto" style="width: 45px; height: 45px; font-size: 1.2rem;">1</div>
+            <span class="small fw-bold text-dark">Dosya Yükleme</span>
+        </div>
+
+        <!-- Diğer Adımlar (Pasif) -->
+        <div class="text-center position-relative mx-4" style="z-index: 2;">
+            <div class="rounded-circle d-flex align-items-center justify-content-center bg-white border text-muted fw-bold mb-2 mx-auto shadow-sm" style="width: 45px; height: 45px; font-size: 1.2rem;">2</div>
+            <span class="small text-muted">Cevap Anahtarı</span>
+        </div>
+        <div class="text-center position-relative mx-4" style="z-index: 2;">
+            <div class="rounded-circle d-flex align-items-center justify-content-center bg-white border text-muted fw-bold mb-2 mx-auto shadow-sm" style="width: 45px; height: 45px; font-size: 1.2rem;">3</div>
+            <span class="small text-muted">Veri Eşleştirme</span>
+        </div>
+        <div class="text-center position-relative mx-4" style="z-index: 2;">
+            <div class="rounded-circle d-flex align-items-center justify-content-center bg-white border text-muted fw-bold mb-2 mx-auto shadow-sm" style="width: 45px; height: 45px; font-size: 1.2rem;">4</div>
+            <span class="small text-muted">Not Düzenleme</span>
+        </div>
+        <div class="text-center position-relative mx-4" style="z-index: 2;">
+            <div class="rounded-circle d-flex align-items-center justify-content-center bg-white border text-muted fw-bold mb-2 mx-auto shadow-sm" style="width: 45px; height: 45px; font-size: 1.2rem;">5</div>
+            <span class="small text-muted">Öğrenme Çıktıları</span>
+        </div>
+    </div>
+
+    @if (TempData["Hata"] != null)
+    {
+        <div class="alert alert-danger shadow-sm border-0 rounded-3">@TempData["Hata"]</div>
+    }
+
+    <!-- İçerik Kartı -->
+    <div class="card border-0 shadow-sm rounded-4 p-5 bg-white">
+        <h5 class="fw-bold text-dark mb-4">Dosya Yükleme</h5>
+
+        <form asp-controller="Optik" asp-action="DosyaYukle" asp-route-id="@ders?.Id" method="post" enctype="multipart/form-data">
+
+            <!-- YENİ: Öğretim Türü Seçim Alanı -->
+            <div class="mb-4 bg-light p-3 rounded-4 border">
+                <label class="fw-bold text-dark mb-2"><i class="fa-solid fa-graduation-cap me-1 text-warning"></i> Sınıf Öğretim Türü Seçin:</label>
+                <select name="ogretimTuru" class="form-select rounded-3 shadow-sm border-0">
+                    <option value="0">Normal Öğretim (NÖ)</option>
+                    <option value="1">İkinci Öğretim (İÖ)</option>
+                </select>
+            </div>
+
+            <div class="row g-4">
+                <!-- Optik Yükleme Alanı -->
+                <div class="col-md-6">
+                    <div class="border rounded-4 p-4 text-center position-relative h-100" style="border-style: dashed !important; border-color: #dee2e6 !important;">
+                        <h6 class="fw-bold mb-4 d-flex align-items-center justify-content-center gap-2">
+                            <i class="fa-solid fa-arrow-up-from-bracket"></i> Optik Okuyucu Dosyası (.txt)
+                        </h6>
+                        <input type="file" name="optikDosya" class="form-control mb-4 p-2" accept=".txt" />
+                        <div class="alert alert-warning border-0 bg-warning bg-opacity-10 text-dark small text-start mb-0 rounded-3">
+                            <i class="fa-solid fa-circle-info text-warning me-1"></i> Sistem yöneticisi tarafından girilmiş güncel optik formatı kullanılmaktadır. Mevcut optik dosyanızı yükleyebilirsiniz.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Sınıf Listesi Yükleme Alanı -->
+                <div class="col-md-6">
+                    <div class="border rounded-4 p-4 text-center position-relative h-100" style="border-style: dashed !important; border-color: #dee2e6 !important;">
+                        <div class="d-flex justify-content-between align-items-center mb-4">
+                            <h6 class="fw-bold mb-0 d-flex align-items-center gap-2">
+                                <i class="fa-solid fa-arrow-up-from-bracket"></i> Sınıf Listesi (.xlsx)
+                            </h6>
+                            <span class="small text-muted">0/2</span>
+                        </div>
+                        <input type="file" name="sinifListesiDosya" class="form-control mb-4 p-2" accept=".xlsx" />
+
+                        <!-- Aktif Bilgilendirme Alanı -->
+                        <div class="border rounded-3 p-3 text-start bg-light mt-auto">
+                            <a class="text-decoration-none text-success small d-flex align-items-center justify-content-between fw-bold"
+                               data-bs-toggle="collapse" href="#formatBilgi" role="button" aria-expanded="false" aria-controls="formatBilgi">
+                                <span><i class="fa-regular fa-circle-question me-1"></i> Sınıf Listesi Formatı Nasıl Olmalı?</span>
+                                <i class="fa-solid fa-chevron-down"></i>
+                            </a>
+                            <div class="collapse mt-3" id="formatBilgi">
+                                <div class="card card-body border-0 shadow-sm p-3 small text-muted bg-white">
+                                    <p class="fw-bold text-dark mb-2 border-bottom pb-1">OBS Excel Çıktısı Standartları:</p>
+                                    <ul class="mb-0 ps-3">
+                                        <li class="mb-1"><strong>A Sütunu:</strong> Öğrenci Numarası</li>
+                                        <li class="mb-1"><strong>B Sütunu:</strong> Ad Soyad</li>
+                                    </ul>
+                                    <a href="@Url.Action("SablonIndir", "Optik")" class="btn btn-sm btn-outline-success mt-3 w-100 rounded-pill shadow-sm">
+                                        <i class="fa-solid fa-file-excel me-1"></i> Örnek Taslak Excel İndir
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-end mt-5">
+                <button type="submit" class="btn btn-warning rounded-pill px-5 py-2 fw-bold text-dark border-0 shadow-sm" style="background-color: #ffc107;">
+                    İleri <i class="fa-solid fa-chevron-right ms-1"></i>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
