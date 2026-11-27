@@ -4,9 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] - Sınav Başarı Analiz Sistemi</title>
-    <!-- Bootstrap 5 Kurumsal Tema -->
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
-    <!-- FontAwesome İkonlar -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <style>
@@ -15,7 +13,7 @@
             --kurumsal-mavi: #1b3b6f;
             --kurumsal-gri: #f4f6f9;
         }
-        /* SAYFAYI ESNEK YAPIŞ KABINE SOKUYORUZ */
+
         html, body {
             height: 100%;
             margin: 0;
@@ -28,7 +26,7 @@
             flex-direction: column;
             min-height: 100vh;
         }
-        /* ANA İÇERİK ESNEYEREK FOOTER'I AŞAĞI İTER */
+
         main {
             flex: 1 0 auto;
         }
@@ -52,26 +50,56 @@
     </style>
 </head>
 <body>
+    @{
+        string rolEtiketi = User.IsInRole("Dekanlik") ? "Dekanlık Yönetimi"
+        : User.IsInRole("BolumBaskani") ? "Bölüm Başkanlığı"
+        : User.IsInRole("OgretimUyesi") ? "Öğretim Elemanı"
+        : User.IsInRole("YardimciOgretimElemani") ? "Yardımcı Öğretim Elemanı"
+        : User.IsInRole("Admin") ? "Sistem Yöneticisi"
+        : "Yetkisiz";
+    }
     <header>
         <nav class="navbar navbar-expand-sm navbar-dark navbar-kurumsal box-shadow mb-4 py-3">
             <div class="container-fluid px-4">
-                <!-- Sol Kısım: Logo ve Başlık -->
                 <a class="navbar-brand fw-bold d-flex align-items-center gap-2" asp-controller="Dersler" asp-action="Index">
                     <img src="~/images/selcuk-logo.png" alt="Logo" style="width: 38px; height: 38px; object-fit: contain;" />
                     <span>SBA | Sınav Analiz Otomasyonu</span>
                 </a>
 
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
+                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse">
                     <span class="navbar-toggler-icon"></span>
                 </button>
 
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-end">
-                    <!-- Sağ Kısım: Yetkili Bilgisi ve Çıkış Yap (Orta menü tamamen kaldırıldı) -->
+                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
+                    <ul class="navbar-nav me-auto mb-2 mb-sm-0 ms-3 gap-2">
+                        <li class="nav-item">
+                            <a class="nav-link text-white" asp-controller="Dersler" asp-action="Index">
+                                <i class="fa-solid fa-book me-1"></i> Dersler
+                            </a>
+                        </li>
+                        @if (User.IsInRole("BolumBaskani") || User.IsInRole("Admin"))
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link text-warning fw-semibold" asp-controller="BolumYonetim" asp-action="Index">
+                                    <i class="fa-solid fa-users-gear me-1"></i> Bölüm Yönetimi
+                                </a>
+                            </li>
+                        }
+                        @if (User.IsInRole("Dekanlik") || User.IsInRole("Admin"))
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link text-warning fw-semibold" asp-controller="Dekanlik" asp-action="Index">
+                                    <i class="fa-solid fa-building-columns me-1"></i> Dekanlık Paneli
+                                </a>
+                            </li>
+                        }
+                    </ul>
+
                     <div class="d-flex align-items-center text-light gap-3">
+                        <span class="badge bg-warning text-dark px-2 py-2 fw-semibold">@rolEtiketi</span>
                         <span class="badge bg-light text-dark px-3 py-2 fw-normal">
                             <i class="fa-solid fa-user-shield text-primary me-1"></i>
-                            Yetkili: <strong>@User.Identity?.Name</strong>
+                            <strong>@User.Identity?.Name</strong>
                         </span>
                         <a class="btn btn-outline-light btn-sm px-3" asp-controller="Account" asp-action="Logout">
                             <i class="fa-solid fa-right-from-bracket me-1"></i> Çıkış Yap
@@ -88,10 +116,9 @@
         </main>
     </div>
 
-    <!-- FOOTER KISMI -->
     <footer class="footer text-muted bg-white py-3 mt-auto border-top text-center">
         <div class="container">
-            &copy; 2026 - Sınav Başarısı Analiz ve Değerlendirme Sistemi | Bilgisayar Mühendisliği Bölümü
+            &copy; 2026 - Sınav Başarısı Analiz ve Değerlendirme Sistemi | Selçuk Üniversitesi Teknoloji Fakültesi
         </div>
     </footer>
 

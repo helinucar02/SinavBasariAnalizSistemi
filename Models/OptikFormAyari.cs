@@ -14,5 +14,8 @@
         public int KitapcikUzunluk { get; set; }
         public int CevapBaslangic { get; set; }
         public string Kodlama { get; set; } = "UTF-8";
+        public int Versiyon { get; set; } = 1;
+        public bool AktifMi { get; set; } = true;
+        public DateTime YururlukTarihi { get; set; } = DateTime.Now;
     }
 }

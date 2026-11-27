@@ -1,0 +1,242 @@
+﻿@model SinavBasariAnalizSistemi.Controllers.BolumYonetimViewModel
+@{
+    ViewData["Title"] = "Bölüm Başkanlığı Yönetimi";
+    var onayliEgitmenler = Model.Kullanicilar.Where(x => x.MevcutRol != "Onay Bekliyor").ToList();
+}
+
+<div class="card border-0 shadow-sm mb-3">
+    <div class="card-body py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <h4 class="fw-bold text-dark mb-1">@Model.BolumAdi &mdash; Bölüm Yönetimi</h4>
+            <div class="text-muted small">
+                Aktif Dönem: <strong class="text-dark">@Model.AktifDonemEtiketi</strong>
+                <span class="mx-1">&bull;</span>
+                <span>Tek yarıyıllar Güz, çift yarıyıllar Bahar</span>
+            </div>
+        </div>
+
+        <ul class="nav nav-pills gap-1">
+            <li class="nav-item">
+                <a class="nav-link fw-medium @(Model.AktifSekme == "bologna" ? "active" : "bg-light text-dark")"
+                   asp-action="Index" asp-route-aktifSekme="bologna">
+                    Bologna Aktarımı
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link fw-medium @(Model.AktifSekme == "kullanicilar" ? "active" : "bg-light text-dark")"
+                   asp-action="Index" asp-route-aktifSekme="kullanicilar">
+                    Kullanıcı Onayı (@Model.Kullanicilar.Count)
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link fw-medium @(Model.AktifSekme == "dersler" ? "active" : "bg-light text-dark")"
+                   asp-action="Index" asp-route-aktifSekme="dersler">
+                    Ders &amp; Eğitmen (@Model.Dersler.Count)
+                </a>
+            </li>
+        </ul>
+    </div>
+</div>
+
+@if (TempData["Basari"] != null)
+{
+    <div class="alert alert-success border-0 shadow-sm py-2 px-3 small">@TempData["Basari"]</div>
+}
+@if (TempData["Hata"] != null)
+{
+    <div class="alert alert-danger border-0 shadow-sm py-2 px-3 small">@TempData["Hata"]</div>
+}
+
+@if (Model.AktifSekme == "bologna")
+{
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-body py-3 px-4">
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+                <form asp-action="Index" method="get" class="d-flex flex-grow-1 gap-2">
+                    <input type="hidden" name="bolognaGetir" value="true" />
+                    <input type="hidden" name="aktifSekme" value="bologna" />
+                    <input type="text" name="bolognaUrl" value="@Model.BolognaUrl"
+                           class="form-control form-control-sm" placeholder="Bologna Ders Listesi URL" />
+                    <button type="submit" class="btn btn-primary btn-sm fw-semibold text-nowrap px-3">
+                        Bologna'dan Dersleri Getir
+                    </button>
+                </form>
+
+                @if (Model.BolognaOnizlemeAktif && Model.BolognaKarsilastirma.Any())
+                {
+                    <form asp-action="BolognaOnayla" method="post" class="d-inline">
+                        <input type="hidden" name="bolognaUrl" value="@Model.BolognaUrl" />
+                        <button type="submit" class="btn btn-success btn-sm fw-semibold text-nowrap px-3">
+                            Onayla ve Kaydet
+                        </button>
+                    </form>
+                }
+            </div>
+        </div>
+    </div>
+
+    @if (Model.BolognaOnizlemeAktif)
+    {
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span class="fw-semibold text-dark">Karşılaştırma Önizlemesi</span>
+                <span class="badge rounded-pill @(Model.BolognaCanliMi ? "bg-success" : "bg-warning text-dark")">
+                    @Model.BolognaKaynakMesaji
+                </span>
+            </div>
+            <div class="card-body table-responsive p-0" style="max-height: 460px; overflow-y: auto;">
+                <table class="table table-hover table-bordered mb-0 small align-middle">
+                    <thead class="table-light sticky-top">
+                        <tr>
+                            <th class="px-3" style="width: 110px;">Kod</th>
+                            <th>Ders Adı</th>
+                            <th style="width: 185px;">Yarıyıl / Dönem</th>
+                            <th class="text-center" style="width: 90px;">AKTS</th>
+                            <th>Öğrenim Çıktıları</th>
+                            <th class="text-center" style="width: 95px;">Durum</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var item in Model.BolognaKarsilastirma)
+                        {
+                            <tr>
+                                <td class="px-3 fw-semibold text-nowrap">@item.DersKodu</td>
+                                <td class="fw-semibold text-dark">@item.YeniDersAdi</td>
+                                <td class="text-nowrap">
+                                    @item.Yariyil. Yarıyıl
+                                    <span class="badge bg-light text-dark border ms-1">@item.HedefDonemEtiketi</span>
+                                </td>
+                                <td class="text-center fw-semibold">@item.Akts</td>
+                                <td class="text-dark">@item.YeniCiktilar</td>
+                                <td class="text-center">
+                                    <span class="badge @(item.Durum == "Yeni" ? "bg-primary" : "bg-secondary")">@item.Durum</span>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+else if (Model.AktifSekme == "kullanicilar")
+{
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white py-2 px-4 fw-semibold text-dark">
+            Kullanıcı Onayı ve Rol Atama
+        </div>
+        <div class="card-body table-responsive p-0">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th class="px-4">Ad Soyad</th>
+                        <th>E-posta</th>
+                        <th>Personel No</th>
+                        <th>Durum / Rol</th>
+                        <th class="pe-4">Rol &amp; Geçici Şifre</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var k in Model.Kullanicilar)
+                    {
+                        <tr>
+                            <td class="px-4 fw-semibold text-dark">@k.AdSoyad</td>
+                            <td>@k.Email</td>
+                            <td>@k.PersonelNo</td>
+                            <td>
+                                <span class="badge @(k.MevcutRol == "Onay Bekliyor" ? "bg-danger" : "bg-secondary")">@k.MevcutRol</span>
+                            </td>
+                            <td class="pe-4">
+                                <form asp-action="KullaniciOnayla" method="post" class="d-flex flex-wrap gap-2">
+                                    <input type="hidden" name="targetUserId" value="@k.Id" />
+                                    <select name="rol" class="form-select form-select-sm" style="max-width: 200px;">
+                                        <option value="OgretimUyesi" selected="@(k.MevcutRol == "OgretimUyesi")">Öğretim Elemanı</option>
+                                        <option value="YardimciOgretimElemani" selected="@(k.MevcutRol == "YardimciOgretimElemani")">Yardımcı Öğretim Elemanı</option>
+                                        <option value="BolumBaskani" selected="@(k.MevcutRol == "BolumBaskani")">Bölüm Başkanı</option>
+                                    </select>
+                                    <input type="text" name="geciciSifre" class="form-control form-control-sm"
+                                           placeholder="Geçici şifre" style="max-width: 150px;" />
+                                    <button type="submit" class="btn btn-sm btn-success px-3">Kaydet</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+else
+{
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white py-2 px-4 fw-semibold text-dark">
+            Bölüm Dersleri ve Öğretim Elemanı Atama
+        </div>
+        <div class="card-body table-responsive p-0">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th class="px-4">Ders</th>
+                        <th>Dönem / Yarıyıl</th>
+                        <th class="text-center">AKTS</th>
+                        <th class="text-center">Çıktı</th>
+                        <th>Atanan Eğitmenler</th>
+                        <th class="pe-4">Eğitmen Ata</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var d in Model.Dersler)
+                    {
+                        var dersAtamalari = Model.Atamalar.Where(a => a.DersId == d.Id).ToList();
+                        <tr>
+                            <td class="px-4">
+                                <strong class="text-dark">@d.DersKodu</strong> &mdash; @d.DersAdi
+                            </td>
+                            <td class="text-nowrap">@d.AkademikYil (@d.Donem) &bull; @d.Yariyil. Yarıyıl</td>
+                            <td class="text-center fw-semibold">@d.Akts</td>
+                            <td class="text-center">
+                                <span class="badge bg-info text-dark">@d.OgrenmeCiktilari.Count Çıktı</span>
+                            </td>
+                            <td>
+                                @foreach (var a in dersAtamalari)
+                                {
+                                    <form asp-action="EgitmenKaldir" method="post" class="d-inline">
+                                        <input type="hidden" name="dersId" value="@d.Id" />
+                                        <input type="hidden" name="egitmenId" value="@a.KullaniciId" />
+                                        <span class="badge bg-light text-dark border me-1 mb-1">
+                                            @a.Kullanici?.AdSoyad @(a.YardimciMi ? "(Yardımcı)" : "")
+                                            <button type="submit" class="btn-close ms-1" style="font-size: 0.6rem;" title="Kaldır"></button>
+                                        </span>
+                                    </form>
+                                }
+                            </td>
+                            <td class="pe-4">
+                                @if (onayliEgitmenler.Any())
+                                {
+                                    <form asp-action="EgitmenAta" method="post" class="d-flex flex-wrap gap-2">
+                                        <input type="hidden" name="dersId" value="@d.Id" />
+                                        <select name="egitmenId" class="form-select form-select-sm" style="max-width: 175px;">
+                                            @foreach (var k in onayliEgitmenler)
+                                            {
+                                                <option value="@k.Id">@k.AdSoyad</option>
+                                            }
+                                        </select>
+                                        <select name="yardimciMi" class="form-select form-select-sm" style="max-width: 115px;">
+                                            <option value="false">Sorumlu</option>
+                                            <option value="true">Yardımcı</option>
+                                        </select>
+                                        <button type="submit" class="btn btn-sm btn-outline-primary px-3">Ata</button>
+                                    </form>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">Onaylı eğitmen yok</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}

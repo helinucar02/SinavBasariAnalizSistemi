@@ -179,8 +179,18 @@ namespace SinavBasariAnalizSistemi.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("ModelSurumu")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("OgretimElemaniNotu")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime>("OlusturmaTarihi")
                         .HasColumnType("datetime2");
+
+                    b.Property<bool>("OnaylandiMi")
+                        .HasColumnType("bit");
 
                     b.Property<int>("SinavId")
                         .HasColumnType("int");
@@ -190,6 +200,36 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.HasIndex("SinavId");
 
                     b.ToTable("AiAnalizler");
+                });
+
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.AkademikDonem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AkademikYil")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<bool>("AktifMi")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ArsivlendiMi")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Donem")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("OlusturmaTarihi")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("AkademikDonemler");
                 });
 
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.ApplicationUser", b =>
@@ -203,6 +243,9 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.Property<string>("AdSoyad")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("BolumId")
+                        .HasColumnType("int");
 
                     b.Property<string>("ConcurrencyStamp")
                         .IsConcurrencyToken()
@@ -257,6 +300,8 @@ namespace SinavBasariAnalizSistemi.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BolumId");
+
                     b.HasIndex("NormalizedEmail")
                         .HasDatabaseName("EmailIndex");
 
@@ -266,6 +311,37 @@ namespace SinavBasariAnalizSistemi.Migrations
                         .HasFilter("[NormalizedUserName] IS NOT NULL");
 
                     b.ToTable("AspNetUsers", (string)null);
+                });
+
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.Bolum", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Ad")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<bool>("AktifMi")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("FakulteId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Kod")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FakulteId");
+
+                    b.ToTable("Bolumler");
                 });
 
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.CevapAnahtari", b =>
@@ -297,6 +373,37 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.ToTable("CevapAnahtarlari");
                 });
 
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.DenetimKaydi", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Aciklama")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("IslemTuru")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("KullaniciId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("Tarih")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KullaniciId");
+
+                    b.ToTable("DenetimKayitlari");
+                });
+
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.Ders", b =>
                 {
                     b.Property<int>("Id")
@@ -305,10 +412,19 @@ namespace SinavBasariAnalizSistemi.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("AkademikDonemId")
+                        .HasColumnType("int");
+
                     b.Property<string>("AkademikYil")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("Akts")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("BolumId")
+                        .HasColumnType("int");
 
                     b.Property<string>("DersAdi")
                         .IsRequired()
@@ -323,7 +439,26 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.Property<int>("Donem")
                         .HasColumnType("int");
 
+                    b.Property<decimal>("Kredi")
+                        .HasPrecision(4, 1)
+                        .HasColumnType("decimal(4,1)");
+
+                    b.Property<int?>("NotlandirmaKuraliId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Yariyil")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("AkademikDonemId");
+
+                    b.HasIndex("BolumId");
+
+                    b.HasIndex("NotlandirmaKuraliId");
+
+                    b.HasIndex("DersKodu", "AkademikYil", "Donem")
+                        .IsUnique();
 
                     b.ToTable("Dersler");
                 });
@@ -335,6 +470,12 @@ namespace SinavBasariAnalizSistemi.Migrations
 
                     b.Property<string>("KullaniciId")
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("AtamaTarihi")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("YardimciMi")
+                        .HasColumnType("bit");
 
                     b.HasKey("DersId", "KullaniciId");
 
@@ -401,6 +542,32 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.ToTable("DonemDegerlendirmeler");
                 });
 
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.Fakulte", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Ad")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<bool>("AktifMi")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Kod")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Fakulteler");
+                });
+
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.HarfNotuAraligi", b =>
                 {
                     b.Property<int>("Id")
@@ -431,6 +598,46 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.ToTable("HarfNotuAraliklari");
                 });
 
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.NotDegisiklikLogu", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("DegisiklikTarihi")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DegistirenKullaniciId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<decimal>("EskiPuan")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<string>("Gerekce")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("OgrenciSinavId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("YeniPuan")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DegistirenKullaniciId");
+
+                    b.HasIndex("OgrenciSinavId");
+
+                    b.ToTable("NotDegisiklikLoglari");
+                });
+
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.NotlandirmaKurali", b =>
                 {
                     b.Property<int>("Id")
@@ -443,6 +650,9 @@ namespace SinavBasariAnalizSistemi.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<bool>("AktifMi")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("ButunlemeFinaleYerGecer")
                         .HasColumnType("bit");
 
@@ -450,9 +660,15 @@ namespace SinavBasariAnalizSistemi.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
+                    b.Property<int>("Versiyon")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("VizeAgirlik")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
+
+                    b.Property<DateTime>("YururlukTarihi")
+                        .HasColumnType("datetime2");
 
                     b.HasKey("Id");
 
@@ -474,8 +690,8 @@ namespace SinavBasariAnalizSistemi.Migrations
 
                     b.Property<string>("OgrenciNo")
                         .IsRequired()
-                        .HasMaxLength(9)
-                        .HasColumnType("nvarchar(9)");
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<int>("OgretimTuru")
                         .HasColumnType("int");
@@ -579,12 +795,22 @@ namespace SinavBasariAnalizSistemi.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<bool>("AktifMi")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("BasariEsigi")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
                     b.Property<int>("DersId")
                         .HasColumnType("int");
 
                     b.Property<string>("Kod")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Versiyon")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
@@ -611,6 +837,9 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.Property<int>("AdSoyadUzunluk")
                         .HasColumnType("int");
 
+                    b.Property<bool>("AktifMi")
+                        .HasColumnType("bit");
+
                     b.Property<int>("CevapBaslangic")
                         .HasColumnType("int");
 
@@ -635,6 +864,12 @@ namespace SinavBasariAnalizSistemi.Migrations
 
                     b.Property<int>("SinavTuruUzunluk")
                         .HasColumnType("int");
+
+                    b.Property<int>("Versiyon")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("YururlukTarihi")
+                        .HasColumnType("datetime2");
 
                     b.HasKey("Id");
 
@@ -677,10 +912,27 @@ namespace SinavBasariAnalizSistemi.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<decimal>("AgirlikYuzdesi")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<string>("Baslik")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<bool>("CevapAnahtariOnaylandi")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("CiktiEslesmesiOnaylandi")
+                        .HasColumnType("bit");
+
                     b.Property<int>("DersId")
                         .HasColumnType("int");
 
                     b.Property<int>("KitapcikSayisi")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("OptikFormAyariId")
                         .HasColumnType("int");
 
                     b.Property<int>("Sekil")
@@ -703,6 +955,8 @@ namespace SinavBasariAnalizSistemi.Migrations
 
                     b.HasIndex("DersId");
 
+                    b.HasIndex("OptikFormAyariId");
+
                     b.ToTable("Sinavlar");
                 });
 
@@ -714,6 +968,15 @@ namespace SinavBasariAnalizSistemi.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("AyristirmaUyarisi")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("CokluDogruSik")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IptalEdildiMi")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Metin")
                         .HasColumnType("nvarchar(max)");
 
@@ -721,10 +984,16 @@ namespace SinavBasariAnalizSistemi.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
 
+                    b.Property<string>("SeceneklerJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int>("SinavId")
                         .HasColumnType("int");
 
                     b.Property<int>("SoruNo")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SoruTipi")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
@@ -743,8 +1012,18 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.Property<int>("OgrenmeCiktisiId")
                         .HasColumnType("int");
 
+                    b.Property<string>("AiGerekce")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("BirincilMi")
+                        .HasColumnType("bit");
+
                     b.Property<int>("EslesmeKaynagi")
                         .HasColumnType("int");
+
+                    b.Property<decimal>("KatkiAgirligi")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
 
                     b.Property<bool>("Onaylandi")
                         .HasColumnType("bit");
@@ -754,6 +1033,57 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.HasIndex("OgrenmeCiktisiId");
 
                     b.ToTable("SoruOgrenmeCiktilari");
+                });
+
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.SupheliOptikKaydi", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CevapDizisi")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("CozulduMu")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("EslesenOgrenciId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Kitapcik")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)");
+
+                    b.Property<string>("OkunanAdSoyad")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("OkunanOgrenciNo")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("SinavId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SorunAciklamasi")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EslesenOgrenciId");
+
+                    b.HasIndex("SinavId");
+
+                    b.ToTable("SupheliOptikKayitlari");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
@@ -818,6 +1148,26 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.Navigation("Sinav");
                 });
 
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.ApplicationUser", b =>
+                {
+                    b.HasOne("SinavBasariAnalizSistemi.Models.Bolum", "Bolum")
+                        .WithMany("Kullanicilar")
+                        .HasForeignKey("BolumId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Bolum");
+                });
+
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.Bolum", b =>
+                {
+                    b.HasOne("SinavBasariAnalizSistemi.Models.Fakulte", "Fakulte")
+                        .WithMany("Bolumler")
+                        .HasForeignKey("FakulteId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Fakulte");
+                });
+
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.CevapAnahtari", b =>
                 {
                     b.HasOne("SinavBasariAnalizSistemi.Models.Soru", "Soru")
@@ -827,6 +1177,40 @@ namespace SinavBasariAnalizSistemi.Migrations
                         .IsRequired();
 
                     b.Navigation("Soru");
+                });
+
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.DenetimKaydi", b =>
+                {
+                    b.HasOne("SinavBasariAnalizSistemi.Models.ApplicationUser", "Kullanici")
+                        .WithMany()
+                        .HasForeignKey("KullaniciId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Kullanici");
+                });
+
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.Ders", b =>
+                {
+                    b.HasOne("SinavBasariAnalizSistemi.Models.AkademikDonem", "AkademikDonem")
+                        .WithMany()
+                        .HasForeignKey("AkademikDonemId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SinavBasariAnalizSistemi.Models.Bolum", "Bolum")
+                        .WithMany("Dersler")
+                        .HasForeignKey("BolumId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SinavBasariAnalizSistemi.Models.NotlandirmaKurali", "NotlandirmaKurali")
+                        .WithMany()
+                        .HasForeignKey("NotlandirmaKuraliId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("AkademikDonem");
+
+                    b.Navigation("Bolum");
+
+                    b.Navigation("NotlandirmaKurali");
                 });
 
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.DersEgitmen", b =>
@@ -905,6 +1289,25 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.Navigation("NotlandirmaKurali");
                 });
 
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.NotDegisiklikLogu", b =>
+                {
+                    b.HasOne("SinavBasariAnalizSistemi.Models.ApplicationUser", "DegistirenKullanici")
+                        .WithMany()
+                        .HasForeignKey("DegistirenKullaniciId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SinavBasariAnalizSistemi.Models.OgrenciSinav", "OgrenciSinav")
+                        .WithMany()
+                        .HasForeignKey("OgrenciSinavId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("DegistirenKullanici");
+
+                    b.Navigation("OgrenciSinav");
+                });
+
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.OgrenciCevap", b =>
                 {
                     b.HasOne("SinavBasariAnalizSistemi.Models.OgrenciSinav", "OgrenciSinav")
@@ -946,7 +1349,7 @@ namespace SinavBasariAnalizSistemi.Migrations
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.OgrenmeCiktisi", b =>
                 {
                     b.HasOne("SinavBasariAnalizSistemi.Models.Ders", "Ders")
-                        .WithMany()
+                        .WithMany("OgrenmeCiktilari")
                         .HasForeignKey("DersId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -973,7 +1376,14 @@ namespace SinavBasariAnalizSistemi.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("SinavBasariAnalizSistemi.Models.OptikFormAyari", "OptikFormAyari")
+                        .WithMany()
+                        .HasForeignKey("OptikFormAyariId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Ders");
+
+                    b.Navigation("OptikFormAyari");
                 });
 
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.Soru", b =>
@@ -1006,6 +1416,24 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.Navigation("Soru");
                 });
 
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.SupheliOptikKaydi", b =>
+                {
+                    b.HasOne("SinavBasariAnalizSistemi.Models.Ogrenci", "EslesenOgrenci")
+                        .WithMany()
+                        .HasForeignKey("EslesenOgrenciId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SinavBasariAnalizSistemi.Models.Sinav", "Sinav")
+                        .WithMany("SupheliOptikKayitlari")
+                        .HasForeignKey("SinavId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("EslesenOgrenci");
+
+                    b.Navigation("Sinav");
+                });
+
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.ApplicationUser", b =>
                 {
                     b.Navigation("Dersleri");
@@ -1013,9 +1441,23 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.Navigation("Talepleri");
                 });
 
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.Bolum", b =>
+                {
+                    b.Navigation("Dersler");
+
+                    b.Navigation("Kullanicilar");
+                });
+
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.Ders", b =>
                 {
+                    b.Navigation("OgrenmeCiktilari");
+
                     b.Navigation("Sinavlar");
+                });
+
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.Fakulte", b =>
+                {
+                    b.Navigation("Bolumler");
                 });
 
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.NotlandirmaKurali", b =>
@@ -1043,6 +1485,8 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.Navigation("OgrenciSinavlari");
 
                     b.Navigation("Sorular");
+
+                    b.Navigation("SupheliOptikKayitlari");
                 });
 
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.Soru", b =>

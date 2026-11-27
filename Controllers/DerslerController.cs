@@ -1,15 +1,8 @@
-﻿using System;
-using ClosedXML.Excel;
-using System.IO;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Rendering;
-using Microsoft.EntityFrameworkCore;
+﻿using ClosedXML.Excel;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
-using System.Security.Claims;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using SinavBasariAnalizSistemi.Data;
 using SinavBasariAnalizSistemi.Models;
 
@@ -27,27 +20,81 @@ namespace SinavBasariAnalizSistemi.Controllers
             _userManager = userManager;
         }
 
-        // GET: Dersler (Kullanıcıya özel veya Admin ise tümü)
+        // İzleme ve rapor görüntüleme yetkisi (Dekanlık: tüm fakülte, Bölüm Başkanı: kendi bölümü, Eğitmen: atandığı dersler)
+        private async Task<bool> DerseGoruntulemeYetkiliMiAsync(int dersId)
+        {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return false;
+
+            if (User.IsInRole("Dekanlik") || User.IsInRole("Admin"))
+                return true;
+
+            if (User.IsInRole("BolumBaskani"))
+                return await _context.Dersler.AnyAsync(d => d.Id == dersId && d.BolumId == user.BolumId);
+
+            return await _context.DersEgitmenler.AnyAsync(de => de.DersId == dersId && de.KullaniciId == user.Id);
+        }
+
+        // Sınav oluşturma, öğrenci listesi yükleme ve not düzenleme yetkisi (Yalnızca o derse atanmış eğitmenler ve arşivlenmemiş dönem)
+        private async Task<bool> DerseIslemYetkiliMiAsync(int dersId)
+        {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return false;
+
+            var ders = await _context.Dersler
+                .Include(d => d.AkademikDonem)
+                .FirstOrDefaultAsync(d => d.Id == dersId);
+
+            if (ders == null) return false;
+            if (ders.AkademikDonem != null && ders.AkademikDonem.ArsivlendiMi)
+                return false;
+
+            return await _context.DersEgitmenler.AnyAsync(de => de.DersId == dersId && de.KullaniciId == user.Id);
+        }
+
+        // GET: Dersler
         public async Task<IActionResult> Index()
         {
-            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var isAdmin = User.IsInRole("Admin");
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return RedirectToAction("Login", "Account");
 
             List<Ders> dersler;
 
-            if (isAdmin)
+            if (User.IsInRole("Dekanlik") || User.IsInRole("Admin"))
             {
-                dersler = await _context.Dersler.ToListAsync();
+                dersler = await _context.Dersler
+                    .Include(d => d.Bolum)
+                    .OrderByDescending(d => d.AkademikYil)
+                    .ThenBy(d => d.DersKodu)
+                    .ToListAsync();
+            }
+            else if (User.IsInRole("BolumBaskani"))
+            {
+                dersler = await _context.Dersler
+                    .Where(d => d.BolumId == user.BolumId)
+                    .OrderByDescending(d => d.AkademikYil)
+                    .ThenBy(d => d.DersKodu)
+                    .ToListAsync();
             }
             else
             {
-                // DersEgitmen tablosu üzerinden sadece giriş yapan hocanın dersleri
                 dersler = await _context.DersEgitmenler
-                    .Where(de => de.KullaniciId == userId)
+                    .Where(de => de.KullaniciId == user.Id)
                     .Include(de => de.Ders)
                     .Select(de => de.Ders)
+                    .OrderByDescending(d => d.AkademikYil)
+                    .ThenBy(d => d.DersKodu)
                     .ToListAsync();
             }
+
+            // Kullanıcının doğrudan eğitmen olarak atandığı derslerin Id listesi
+            ViewBag.AtanmisDersIdler = await _context.DersEgitmenler
+                .Where(de => de.KullaniciId == user.Id)
+                .Select(de => de.DersId)
+                .ToListAsync();
+
+            // Yönergeye göre tekil ders ekleme/düzenleme yetkisi yalnızca Bölüm Başkanlığındadır
+            ViewBag.DersEkleyebilirMi = User.IsInRole("BolumBaskani") || User.IsInRole("Admin");
 
             return View(dersler);
         }
@@ -56,52 +103,66 @@ namespace SinavBasariAnalizSistemi.Controllers
         public async Task<IActionResult> Details(int? id)
         {
             if (id == null) return NotFound();
+            if (!await DerseGoruntulemeYetkiliMiAsync(id.Value)) return Forbid();
 
-            var ders = await _context.Dersler
-                .FirstOrDefaultAsync(m => m.Id == id);
+            var ders = await _context.Dersler.FirstOrDefaultAsync(m => m.Id == id);
             if (ders == null) return NotFound();
 
+            ViewBag.IslemYetkiliMi = await DerseIslemYetkiliMiAsync(id.Value);
             return View(ders);
         }
 
-        // GET: Dersler/Create
+        // GET: Dersler/Create (Yalnızca Bölüm Başkanlığı)
+        [Authorize(Roles = "BolumBaskani,Admin")]
         public IActionResult Create()
         {
             return View();
         }
 
-        // POST: Dersler/Create (DersEgitmen tablosuna otomatik kayıt ekler)
+        // POST: Dersler/Create
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create([Bind("Id,DersAdi,DersKodu,AkademikYil,Donem")] Ders ders)
+        [Authorize(Roles = "BolumBaskani,Admin")]
+        public async Task<IActionResult> Create([Bind("Id,DersAdi,DersKodu,AkademikYil,Donem,Yariyil,Kredi,Akts")] Ders ders)
         {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return RedirectToAction("Login", "Account");
+
+            ders.DersKodu = ders.DersKodu.Trim().ToUpper();
+            ders.AkademikYil = ders.AkademikYil.Trim();
+
+            bool ayniDersVar = await _context.Dersler.AnyAsync(d =>
+                d.DersKodu == ders.DersKodu &&
+                d.AkademikYil == ders.AkademikYil &&
+                d.Donem == ders.Donem);
+
+            if (ayniDersVar)
+            {
+                ModelState.AddModelError("DersKodu", "Bu akademik yıl ve dönemde aynı ders kodu zaten mevcut.");
+                return View(ders);
+            }
+
             if (ModelState.IsValid)
             {
+                ders.BolumId = user.BolumId ?? await _context.Bolumler.Select(b => (int?)b.Id).FirstOrDefaultAsync();
+                ders.AkademikDonemId = await _context.AkademikDonemler
+                    .Where(ad => ad.AktifMi && !ad.ArsivlendiMi)
+                    .Select(ad => (int?)ad.Id)
+                    .FirstOrDefaultAsync();
+
                 _context.Add(ders);
                 await _context.SaveChangesAsync();
-
-                // Giriş yapan kullanıcıyı bu derse eğitmen olarak bağlıyoruz
-                var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-                if (!string.IsNullOrEmpty(userId))
-                {
-                    var dersEgitmen = new DersEgitmen
-                    {
-                        DersId = ders.Id,
-                        KullaniciId = userId
-                    };
-                    _context.DersEgitmenler.Add(dersEgitmen);
-                    await _context.SaveChangesAsync();
-                }
-
                 return RedirectToAction(nameof(Index));
             }
             return View(ders);
         }
 
-        // GET: Dersler/Edit/5
+        // GET: Dersler/Edit/5 (Yalnızca Bölüm Başkanlığı)
+        [Authorize(Roles = "BolumBaskani,Admin")]
         public async Task<IActionResult> Edit(int? id)
         {
             if (id == null) return NotFound();
+            if (!await DerseGoruntulemeYetkiliMiAsync(id.Value)) return Forbid();
 
             var ders = await _context.Dersler.FindAsync(id);
             if (ders == null) return NotFound();
@@ -111,78 +172,56 @@ namespace SinavBasariAnalizSistemi.Controllers
         // POST: Dersler/Edit/5
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Edit(int id, [Bind("Id,DersAdi,DersKodu,AkademikYil,Donem")] Ders ders)
+        [Authorize(Roles = "BolumBaskani,Admin")]
+        public async Task<IActionResult> Edit(int id, [Bind("Id,DersAdi,DersKodu,AkademikYil,Donem,Yariyil,Kredi,Akts")] Ders ders)
         {
             if (id != ders.Id) return NotFound();
+            if (!await DerseGoruntulemeYetkiliMiAsync(id)) return Forbid();
 
             if (ModelState.IsValid)
             {
-                try
-                {
-                    _context.Update(ders);
-                    await _context.SaveChangesAsync();
-                }
-                catch (DbUpdateConcurrencyException)
-                {
-                    if (!DersExists(ders.Id)) return NotFound();
-                    else throw;
-                }
+                var mevcut = await _context.Dersler.FindAsync(id);
+                if (mevcut == null) return NotFound();
+
+                mevcut.DersAdi = ders.DersAdi;
+                mevcut.DersKodu = ders.DersKodu.Trim().ToUpper();
+                mevcut.AkademikYil = ders.AkademikYil.Trim();
+                mevcut.Donem = ders.Donem;
+                mevcut.Yariyil = ders.Yariyil;
+                mevcut.Kredi = ders.Kredi;
+                mevcut.Akts = ders.Akts;
+
+                await _context.SaveChangesAsync();
                 return RedirectToAction(nameof(Index));
             }
             return View(ders);
         }
 
-        // GET: Dersler/Delete/5
-        public async Task<IActionResult> Delete(int? id)
-        {
-            if (id == null) return NotFound();
-
-            var ders = await _context.Dersler
-                .FirstOrDefaultAsync(m => m.Id == id);
-            if (ders == null) return NotFound();
-
-            return View(ders);
-        }
-
-        // POST: Dersler/Delete/5
-        [HttpPost, ActionName("Delete")]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> DeleteConfirmed(int id)
-        {
-            var ders = await _context.Dersler.FindAsync(id);
-            if (ders != null)
-            {
-                _context.Dersler.Remove(ders);
-            }
-
-            await _context.SaveChangesAsync();
-            return RedirectToAction(nameof(Index));
-        }
-
-        private bool DersExists(int id)
-        {
-            return _context.Dersler.Any(e => e.Id == id);
-        }
-
-        // GET: Dersler/SinifListesiYukle/5
+        // GET: Dersler/SinifListesiYukle/5 (Yalnızca derse atanmış Öğretim Elemanı / Yardımcı)
         [HttpGet]
-        public IActionResult SinifListesiYukle(int id)
+        public async Task<IActionResult> SinifListesiYukle(int id)
         {
-            var ders = _context.Dersler.Find(id);
+            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+
+            var ders = await _context.Dersler.FindAsync(id);
             if (ders == null) return NotFound();
             return View(ders);
         }
 
         // POST: Dersler/SinifListesiYukle/5
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> SinifListesiYukle(int id, IFormFile excelDosyasi)
         {
+            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+
             if (excelDosyasi == null || excelDosyasi.Length == 0)
             {
                 TempData["Hata"] = "Lütfen geçerli bir Excel dosyası seçin.";
                 return RedirectToAction(nameof(SinifListesiYukle), new { id });
             }
 
+            using var transaction = await _context.Database.BeginTransactionAsync();
             using var stream = new MemoryStream();
             await excelDosyasi.CopyToAsync(stream);
             using var workbook = new XLWorkbook(stream);
@@ -198,15 +237,15 @@ namespace SinavBasariAnalizSistemi.Controllers
 
                 if (string.IsNullOrEmpty(ogrenciNo)) continue;
 
-                var ogrenci = _context.Ogrenciler.FirstOrDefault(o => o.OgrenciNo == ogrenciNo);
+                var ogrenci = await _context.Ogrenciler.FirstOrDefaultAsync(o => o.OgrenciNo == ogrenciNo);
                 if (ogrenci == null)
                 {
-                    ogrenci = new Ogrenci { OgrenciNo = ogrenciNo, AdSoyad = adSoyad, OgretimTuru = (OgretimTuru)1 };
+                    ogrenci = new Ogrenci { OgrenciNo = ogrenciNo, AdSoyad = adSoyad, OgretimTuru = OgretimTuru.NormalOgretim };
                     _context.Ogrenciler.Add(ogrenci);
-                    _context.SaveChanges();
+                    await _context.SaveChangesAsync();
                 }
 
-                bool kayitliMi = _context.DersOgrenciler.Any(d => d.DersId == id && d.OgrenciId == ogrenci.Id);
+                bool kayitliMi = await _context.DersOgrenciler.AnyAsync(d => d.DersId == id && d.OgrenciId == ogrenci.Id);
                 if (!kayitliMi)
                 {
                     _context.DersOgrenciler.Add(new DersOgrenci { DersId = id, OgrenciId = ogrenci.Id });
@@ -214,7 +253,9 @@ namespace SinavBasariAnalizSistemi.Controllers
                 }
             }
 
-            _context.SaveChanges();
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
             TempData["Basari"] = $"{eklenenSayi} öğrenci listeye başarıyla eklendi.";
             return RedirectToAction("Index");
         }

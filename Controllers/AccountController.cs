@@ -1,31 +1,47 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using SinavBasariAnalizSistemi.Models;
 
 namespace SinavBasariAnalizSistemi.Controllers
 {
-    [Authorize] // Bu controller içerisindeki tüm eylemler varsayılan olarak giriş zorunluluğu katar
+    [Authorize]
     public class AccountController : Controller
     {
         private readonly SignInManager<ApplicationUser> _signInManager;
         private readonly UserManager<ApplicationUser> _userManager;
 
-        public AccountController(SignInManager<ApplicationUser> signInManager, UserManager<ApplicationUser> UserManager)
+        public AccountController(SignInManager<ApplicationUser> signInManager, UserManager<ApplicationUser> userManager)
         {
             _signInManager = signInManager;
-            _userManager = UserManager;
+            _userManager = userManager;
+        }
+
+        private async Task<IActionResult> RolBazliYonlendirAsync(ApplicationUser user)
+        {
+            var roller = await _userManager.GetRolesAsync(user);
+
+            if (roller.Contains("Dekanlik") || roller.Contains("Admin"))
+                return RedirectToAction("Index", "Dekanlik");
+
+            if (roller.Contains("BolumBaskani"))
+                return RedirectToAction("Index", "BolumYonetim");
+
+            return RedirectToAction("Index", "Dersler");
         }
 
         [HttpGet]
-        [AllowAnonymous] // Giriş yapmamış kullanıcılar bu sayfayı görebilsin
-        public IActionResult Login()
+        [AllowAnonymous]
+        public async Task<IActionResult> Login()
         {
-            // Zaten giriş yapmışsa direkt derslere yönlendir
-            if (User.Identity.IsAuthenticated)
+            if (User.Identity != null && User.Identity.IsAuthenticated)
             {
-                return RedirectToAction("Index", "Dersler");
+                var mevcutUser = await _userManager.GetUserAsync(User);
+                if (mevcutUser != null)
+                    return await RolBazliYonlendirAsync(mevcutUser);
             }
+
             return View();
         }
 
@@ -33,37 +49,78 @@ namespace SinavBasariAnalizSistemi.Controllers
         [AllowAnonymous]
         public async Task<IActionResult> Login(string email, string sifre)
         {
-            if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(sifre))
+            if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(sifre))
             {
-                ViewBag.Hata = "Lütfen e-posta ve şifrenizi giriniz.";
+                ViewBag.Hata = "Lütfen e-posta/personel no ve şifrenizi giriniz.";
                 return View();
             }
 
-            // Kullanıcıyı e-posta (veya username) ile veritabanında buluyoruz
-            var user = await _userManager.FindByEmailAsync(email);
+            var girisMetni = email.Trim();
+            var user = await _userManager.FindByEmailAsync(girisMetni)
+                       ?? await _userManager.Users.FirstOrDefaultAsync(u => u.PersonelNo == girisMetni);
+
             if (user == null)
             {
-                ViewBag.Hata = "Geçersiz e-posta adresi veya şifre!";
+                ViewBag.Hata = "Geçersiz kullanıcı bilgisi veya şifre!";
                 return View();
             }
 
-            // Identity'nin güvenli SignInManager kütüphanesi ile şifre doğrulama ve çerez (cookie) oluşturma
-            var result = await _signInManager.PasswordSignInAsync(user, sifre, isPersistent: false, lockoutOnFailure: false);
-
-            if (result.Succeeded)
+            var sifreKontrol = await _signInManager.CheckPasswordSignInAsync(user, sifre, lockoutOnFailure: false);
+            if (!sifreKontrol.Succeeded)
             {
-                // Giriş başarılı, dersler paneline yönlendir
-                return RedirectToAction("Index", "Dersler");
+                ViewBag.Hata = "Geçersiz kullanıcı bilgisi veya şifre!";
+                return View();
             }
 
-            ViewBag.Hata = "Geçersiz e-posta adresi veya şifre!";
+            var roller = await _userManager.GetRolesAsync(user);
+            if (roller.Count == 0)
+            {
+                ViewBag.Hata = "Hesabınız henüz Bölüm Başkanlığı tarafından onaylanmamış (rol atanmamış).";
+                return View();
+            }
+
+            await _signInManager.SignInAsync(user, isPersistent: false);
+
+            if (user.SifreDegistirmeli)
+                return RedirectToAction("SifreDegistir");
+
+            return await RolBazliYonlendirAsync(user);
+        }
+
+        [HttpGet]
+        public IActionResult SifreDegistir()
+        {
+            return View();
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> SifreDegistir(string mevcutSifre, string yeniSifre, string yeniSifreTekrar)
+        {
+            if (string.IsNullOrWhiteSpace(mevcutSifre) || string.IsNullOrWhiteSpace(yeniSifre) || yeniSifre != yeniSifreTekrar)
+            {
+                ViewBag.Hata = "Mevcut şifreyi doğru girin ve yeni şifrelerin eşleştiğinden emin olun.";
+                return View();
+            }
+
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+                return RedirectToAction("Login");
+
+            var sonuc = await _userManager.ChangePasswordAsync(user, mevcutSifre, yeniSifre);
+            if (sonuc.Succeeded)
+            {
+                user.SifreDegistirmeli = false;
+                await _userManager.UpdateAsync(user);
+                return await RolBazliYonlendirAsync(user);
+            }
+
+            ViewBag.Hata = string.Join(", ", sonuc.Errors.Select(e => e.Description));
             return View();
         }
 
         [HttpGet]
         public async Task<IActionResult> Logout()
         {
-            // Oturumu ve çerezleri temizle
             await _signInManager.SignOutAsync();
             return RedirectToAction("Login", "Account");
         }
@@ -74,7 +131,7 @@ namespace SinavBasariAnalizSistemi.Controllers
         {
             return View();
         }
-        // KAYIT OL SAYFASI (GET)
+
         [HttpGet]
         [AllowAnonymous]
         public IActionResult Register()
@@ -82,12 +139,11 @@ namespace SinavBasariAnalizSistemi.Controllers
             return View();
         }
 
-        // KAYIT OL İŞLEMİ (POST)
         [HttpPost]
         [AllowAnonymous]
         public async Task<IActionResult> Register(string adSoyad, string email, string sifre, string personelNo)
         {
-            if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(sifre) || string.IsNullOrEmpty(adSoyad))
+            if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(sifre) || string.IsNullOrWhiteSpace(adSoyad))
             {
                 ViewBag.Hata = "Lütfen tüm alanları eksiksiz doldurunuz.";
                 return View();
@@ -95,26 +151,20 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             var user = new ApplicationUser
             {
-                UserName = email,
-                Email = email,
-                AdSoyad = adSoyad,
-                PersonelNo = personelNo ?? "1001"
+                UserName = email.Trim(),
+                Email = email.Trim(),
+                AdSoyad = adSoyad.Trim(),
+                PersonelNo = string.IsNullOrWhiteSpace(personelNo) ? "1001" : personelNo.Trim(),
+                SifreDegistirmeli = false
             };
 
-            // Kullanıcıyı veritabanına kaydediyoruz (Identity şifreyi otomatik hash'ler)
             var result = await _userManager.CreateAsync(user, sifre);
-
             if (result.Succeeded)
             {
-                // Kayıt olan kullanıcıyı varsayılan olarak "OgretimUyesi" rolüne atayalım
-                await _userManager.AddToRoleAsync(user, "OgretimUyesi");
-
-                // Başarılı kayıt sonrası direkt giriş yapıp panele yönlendirelim
-                await _signInManager.SignInAsync(user, isPersistent: false);
-                return RedirectToAction("Index", "Dersler");
+                TempData["Bilgi"] = "Kaydınız alındı. Bölüm Başkanlığı rol ataması yaptıktan sonra giriş yapabilirsiniz.";
+                return RedirectToAction("Login");
             }
 
-            // Hata durumunda (Örn: Şifre zayıf veya e-posta zaten kayıtlı)
             ViewBag.Hata = string.Join(", ", result.Errors.Select(e => e.Description));
             return View();
         }

@@ -6,7 +6,7 @@ namespace SinavBasariAnalizSistemi.Models
     {
         public int Id { get; set; }
         [Required(ErrorMessage = "Öğrenci numarası boş bırakılamaz.")]
-        [MaxLength(9)]
+        [MaxLength(20)]
         public string OgrenciNo { get; set; }=string.Empty;
         [Required(ErrorMessage = "Ad soyad boş bırakılamaz.")]
         [MaxLength(150)]

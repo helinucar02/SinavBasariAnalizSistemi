@@ -1,0 +1,324 @@
+﻿@model SinavBasariAnalizSistemi.Controllers.DekanlikViewModel
+@using SinavBasariAnalizSistemi.Models
+@{
+    ViewData["Title"] = "Dekanlık Yönetim Paneli";
+}
+
+<div class="mb-3">
+    <h4 class="fw-bold text-dark mb-0">Dekanlık Yönetim ve Yapılandırma Paneli</h4>
+    <small class="text-muted">Fakülte/bölüm yönetimi, dönem arşivleme, sürümlü optik/not kuralları ve denetim kayıtları</small>
+</div>
+
+@if (TempData["Basari"] != null)
+{
+    <div class="alert alert-success py-2 small">@TempData["Basari"]</div>
+}
+@if (TempData["Hata"] != null)
+{
+    <div class="alert alert-danger py-2 small">@TempData["Hata"]</div>
+}
+
+<div class="row g-3 mb-4">
+    <!-- 1. Fakülte ve Bölüm Yönetimi -->
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">1. Fakülte, Bölüm ve Bölüm Başkanı Atama</div>
+            <div class="card-body small">
+                <form asp-action="FakulteEkle" method="post" class="row g-2 mb-3">
+                    <div class="col-7">
+                        <input type="text" name="ad" class="form-control form-control-sm" placeholder="Yeni Fakülte Adı" required />
+                    </div>
+                    <div class="col-3">
+                        <input type="text" name="kod" class="form-control form-control-sm" placeholder="Kod (MF)" required />
+                    </div>
+                    <div class="col-2">
+                        <button type="submit" class="btn btn-sm btn-outline-primary w-100">Ekle</button>
+                    </div>
+                </form>
+
+                <form asp-action="BolumEkle" method="post" class="row g-2 mb-3">
+                    <div class="col-4">
+                        <select name="fakulteId" class="form-select form-select-sm">
+                            @foreach (var f in Model.Fakulteler)
+                            {
+                                <option value="@f.Id">@f.Ad</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-4">
+                        <input type="text" name="ad" class="form-control form-control-sm" placeholder="Yeni Bölüm Adı" required />
+                    </div>
+                    <div class="col-2">
+                        <input type="text" name="kod" class="form-control form-control-sm" placeholder="Kod" required />
+                    </div>
+                    <div class="col-2">
+                        <button type="submit" class="btn btn-sm btn-primary w-100">Bölüm</button>
+                    </div>
+                </form>
+
+                <table class="table table-sm table-bordered align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Fakülte / Bölüm</th>
+                            <th>Bölüm Başkanı Ata</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var b in Model.Bolumler)
+                        {
+                            <tr>
+                                <td>
+                                    <span class="text-muted">@b.Fakulte?.Kod /</span> <strong>@b.Ad</strong> (@b.Kod)
+                                </td>
+                                <td>
+                                    <form asp-action="BolumBaskaniAta" method="post" class="d-flex gap-1">
+                                        <input type="hidden" name="bolumId" value="@b.Id" />
+                                        <select name="kullaniciId" class="form-select form-select-sm">
+                                            @foreach (var u in Model.Kullanicilar)
+                                            {
+                                                <option value="@u.Id" selected="@(u.BolumId == b.Id ? "selected" : null)">@u.AdSoyad (@u.PersonelNo)</option>
+                                            }
+                                        </select>
+                                        <button type="submit" class="btn btn-sm btn-success">Ata</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. Akademik Yıl ve Dönem Arşivleme -->
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">2. Akademik Dönem Açma, Kapatma ve Arşivleme</div>
+            <div class="card-body small">
+                <form asp-action="DonemAc" method="post" class="row g-2 align-items-center mb-3">
+                    <div class="col-4">
+                        <input type="text" name="akademikYil" class="form-control form-control-sm" placeholder="2026-2027" required />
+                    </div>
+                    <div class="col-3">
+                        <select name="donem" class="form-select form-select-sm" asp-items="Html.GetEnumSelectList<Donem>()"></select>
+                    </div>
+                    <div class="col-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="aktifYap" value="true" checked id="aktifDonemCheck" />
+                            <label class="form-check-label" for="aktifDonemCheck">Aktif Yap</label>
+                        </div>
+                    </div>
+                    <div class="col-2">
+                        <button type="submit" class="btn btn-sm btn-primary w-100">Aç</button>
+                    </div>
+                </form>
+
+                <table class="table table-sm table-bordered align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Akademik Yıl</th>
+                            <th>Dönem</th>
+                            <th>Durum</th>
+                            <th>İşlem</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var d in Model.AkademikDonemler)
+                        {
+                            <tr>
+                                <td class="fw-semibold">@d.AkademikYil</td>
+                                <td>@d.Donem</td>
+                                <td>
+                                    @if (d.ArsivlendiMi)
+                                    {
+                                        <span class="badge bg-dark"><i class="fa-solid fa-lock me-1"></i> Arşivli (Korumalı)</span>
+                                    }
+                                    else if (d.AktifMi)
+                                    {
+                                        <span class="badge bg-success">Aktif Dönem</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary">Kapalı</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (!d.ArsivlendiMi)
+                                    {
+                                        <form asp-action="DonemDurumDegistir" method="post" class="d-inline">
+                                            <input type="hidden" name="id" value="@d.Id" />
+                                            <input type="hidden" name="islem" value="kapat" />
+                                            <button type="submit" class="btn btn-xs btn-outline-secondary btn-sm py-0">Kapat</button>
+                                        </form>
+                                        <form asp-action="DonemDurumDegistir" method="post" class="d-inline">
+                                            <input type="hidden" name="id" value="@d.Id" />
+                                            <input type="hidden" name="islem" value="arsivle" />
+                                            <button type="submit" class="btn btn-xs btn-outline-dark btn-sm py-0">Arşivle</button>
+                                        </form>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <!-- 3. Sürümlü Optik Form Şablonu -->
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">3. Optik Form Şablonları (Sürümlü Yapı)</div>
+            <div class="card-body small">
+                <form asp-action="OptikSablonEkle" method="post" class="row g-2 mb-3">
+                    <div class="col-8">
+                        <input type="text" name="ad" class="form-control form-control-sm" placeholder="Şablon Adı (Örn: Yeni Optik v2)" required />
+                    </div>
+                    <div class="col-4">
+                        <input type="text" name="kodlama" value="UTF-8" class="form-control form-control-sm" placeholder="Kodlama" />
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label mb-0 text-muted">ÖğrNo (Baş/Uzun)</label>
+                        <div class="input-group input-group-sm">
+                            <input type="number" name="ogrenciNoBaslangic" value="0" class="form-control" />
+                            <input type="number" name="ogrenciNoUzunluk" value="9" class="form-control" />
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label mb-0 text-muted">SınavTür (Baş/Uzun)</label>
+                        <div class="input-group input-group-sm">
+                            <input type="number" name="sinavTuruBaslangic" value="18" class="form-control" />
+                            <input type="number" name="sinavTuruUzunluk" value="1" class="form-control" />
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label mb-0 text-muted">Kitapçık (Baş/Uzun)</label>
+                        <div class="input-group input-group-sm">
+                            <input type="number" name="kitapcikBaslangic" value="20" class="form-control" />
+                            <input type="number" name="kitapcikUzunluk" value="1" class="form-control" />
+                        </div>
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label mb-0 text-muted">AdSoyad (Baş/Uzun)</label>
+                        <div class="input-group input-group-sm">
+                            <input type="number" name="adSoyadBaslangic" value="21" class="form-control" />
+                            <input type="number" name="adSoyadUzunluk" value="21" class="form-control" />
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label mb-0 text-muted">Cevap Başlangıç</label>
+                        <input type="number" name="cevapBaslangic" value="42" class="form-control form-control-sm" />
+                    </div>
+                    <div class="col-3 d-flex align-items-end">
+                        <button type="submit" class="btn btn-sm btn-primary w-100">Yeni Sürüm</button>
+                    </div>
+                </form>
+
+                <table class="table table-sm table-bordered mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Şablon</th>
+                            <th>Konumlar (No/Tür/Kit/Ad/Cev)</th>
+                            <th>Durum</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var o in Model.OptikSablonlar)
+                        {
+                            <tr>
+                                <td><strong>@o.Ad</strong> <span class="badge bg-info text-dark">v@o.Versiyon</span></td>
+                                <td>@(o.OgrenciNoBaslangic)(@(o.OgrenciNoUzunluk)) / @o.SinavTuruBaslangic / @o.KitapcikBaslangic / @(o.AdSoyadBaslangic)(@(o.AdSoyadUzunluk)) / @o.CevapBaslangic</td>
+                                <td><span class="badge @(o.AktifMi ? "bg-success" : "bg-secondary")">@(o.AktifMi ? "Aktif" : "Arşiv Sürüm")</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. Harf Notu Aralıkları ve Sınav Ağırlıkları -->
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">4. Harf Notu Aralıkları ve Sınav Ağırlıkları (Sürümlü)</div>
+            <div class="card-body small">
+                <form asp-action="NotKuraliEkle" method="post" class="row g-2 mb-3">
+                    <div class="col-6">
+                        <input type="text" name="ad" class="form-control form-control-sm" placeholder="Kural Adı (Örn: 2026 Yönetmeliği)" required />
+                    </div>
+                    <div class="col-3">
+                        <input type="number" name="vizeAgirlik" value="40" class="form-control form-control-sm" placeholder="Vize %" />
+                    </div>
+                    <div class="col-3">
+                        <input type="number" name="finalAgirlik" value="60" class="form-control form-control-sm" placeholder="Final %" />
+                    </div>
+                    <div class="col-12">
+                        <input type="text" name="harfAraliklari" class="form-control form-control-sm"
+                               value="AA:90-100, BA:85-89.99, BB:80-84.99, CB:75-79.99, CC:70-74.99, DC:60-69.99, DD:50-59.99, FF:0-49.99" />
+                    </div>
+                    <div class="col-8">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="butunlemeFinaleYerGecer" value="true" checked id="butunlemeCheck" />
+                            <label class="form-check-label" for="butunlemeCheck">Bütünleme final yerine geçer</label>
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <button type="submit" class="btn btn-sm btn-primary w-100">Yeni Sürüm</button>
+                    </div>
+                </form>
+
+                <table class="table table-sm table-bordered mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Kural</th>
+                            <th>Ağırlık (V/F)</th>
+                            <th>Aralıklar</th>
+                            <th>Durum</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var n in Model.NotKurallari)
+                        {
+                            <tr>
+                                <td><strong>@n.Ad</strong> <span class="badge bg-info text-dark">v@n.Versiyon</span></td>
+                                <td>%@n.VizeAgirlik / %@n.FinalAgirlik</td>
+                                <td class="text-muted">@string.Join(", ", n.Araliklari.OrderByDescending(a => a.AltSinir).Select(a => $"{a.HarfNotu}:{a.AltSinir}"))</td>
+                                <td><span class="badge @(n.AktifMi ? "bg-success" : "bg-secondary")">@(n.AktifMi ? "Aktif" : "Arşiv Sürüm")</span></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 5. Sistem Denetim ve Hata Kayıtları -->
+<div class="card">
+    <div class="card-header">5. Sistem Denetim ve İşlem Kayıtları (Son 30 İşlem)</div>
+    <div class="card-body table-responsive p-0">
+        <table class="table table-sm table-striped mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th>Tarih</th>
+                    <th>Kullanıcı</th>
+                    <th>İşlem Türü</th>
+                    <th>Açıklama</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var log in Model.DenetimKayitlari)
+                {
+                    <tr>
+                        <td>@log.Tarih.ToString("dd.MM.yyyy HH:mm")</td>
+                        <td>@(log.Kullanici?.AdSoyad ?? "Sistem")</td>
+                        <td><span class="badge bg-secondary">@log.IslemTuru</span></td>
+                        <td>@log.Aciklama</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

@@ -1,0 +1,40 @@
+﻿@{
+    Layout = null;
+    ViewData["Title"] = "Şifre Değiştir - Selçuk Üniversitesi";
+}
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"]</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+</head>
+<body class="d-flex align-items-center justify-content-center vh-100" style="background: linear-gradient(135deg, #0a192f 0%, #1b3b6f 100%);">
+    <div class="card shadow-lg p-4" style="max-width: 430px; width: 100%; border-radius: 14px;">
+        <h5 class="fw-bold text-dark mb-1">Zorunlu Şifre Değişimi</h5>
+        <p class="text-muted small mb-3">Güvenliğiniz için ilk girişte veya şifre sıfırlama sonrasında yeni bir şifre belirlemelisiniz.</p>
+
+        @if (ViewBag.Hata != null)
+        {
+            <div class="alert alert-danger py-2 small">@ViewBag.Hata</div>
+        }
+
+        <form asp-action="SifreDegistir" method="post">
+            <div class="mb-3">
+                <label class="form-label small fw-bold">Mevcut (Geçici) Şifre</label>
+                <input type="password" name="mevcutSifre" class="form-control" required />
+            </div>
+            <div class="mb-3">
+                <label class="form-label small fw-bold">Yeni Şifre</label>
+                <input type="password" name="yeniSifre" class="form-control" required />
+            </div>
+            <div class="mb-3">
+                <label class="form-label small fw-bold">Yeni Şifre (Tekrar)</label>
+                <input type="password" name="yeniSifreTekrar" class="form-control" required />
+            </div>
+            <button type="submit" class="btn w-100 text-white fw-semibold" style="background-color:#0f2b46;">Şifreyi Güncelle ve Devam Et</button>
+        </form>
+    </div>
+</body>
+</html>

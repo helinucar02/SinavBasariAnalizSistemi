@@ -1,7 +1,5 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
@@ -10,56 +8,120 @@ using SinavBasariAnalizSistemi.Models;
 
 namespace SinavBasariAnalizSistemi.Controllers
 {
+    [Authorize]
     public class SinavlarController : Controller
     {
         private readonly AppDbContext _context;
+        private readonly UserManager<ApplicationUser> _userManager;
 
-        public SinavlarController(AppDbContext context)
+        public SinavlarController(AppDbContext context, UserManager<ApplicationUser> userManager)
         {
             _context = context;
+            _userManager = userManager;
+        }
+
+        // İzleme/rapor yetkisi (Dekanlık: tüm fakülte, Bölüm Başkanı: kendi bölümü, Eğitmen: atandığı dersler)
+        private async Task<bool> DerseGoruntulemeYetkiliMiAsync(int dersId)
+        {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return false;
+
+            if (User.IsInRole("Dekanlik") || User.IsInRole("Admin"))
+                return true;
+
+            if (User.IsInRole("BolumBaskani"))
+                return await _context.Dersler.AnyAsync(d => d.Id == dersId && d.BolumId == user.BolumId);
+
+            return await _context.DersEgitmenler.AnyAsync(de => de.DersId == dersId && de.KullaniciId == user.Id);
+        }
+
+        // Sınav oluşturma, düzenleme, anahtar ve optik yükleme yetkisi (Yalnızca o derse atanmış eğitmenler + aktif dönem)
+        private async Task<bool> DerseIslemYetkiliMiAsync(int dersId)
+        {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return false;
+
+            var ders = await _context.Dersler
+                .Include(d => d.AkademikDonem)
+                .FirstOrDefaultAsync(d => d.Id == dersId);
+
+            if (ders == null) return false;
+            if (ders.AkademikDonem != null && ders.AkademikDonem.ArsivlendiMi)
+                return false;
+
+            return await _context.DersEgitmenler.AnyAsync(de => de.DersId == dersId && de.KullaniciId == user.Id);
         }
 
         // GET: Sinavlar
         public async Task<IActionResult> Index()
         {
-            var appDbContext = _context.Sinavlar.Include(s => s.Ders);
-            return View(await appDbContext.ToListAsync());
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return RedirectToAction("Login", "Account");
+
+            IQueryable<Sinav> sorgu = _context.Sinavlar.Include(s => s.Ders);
+
+            if (User.IsInRole("Dekanlik") || User.IsInRole("Admin"))
+            {
+                // Fakülte geneli izleme
+            }
+            else if (User.IsInRole("BolumBaskani"))
+            {
+                sorgu = sorgu.Where(s => s.Ders.BolumId == user.BolumId);
+            }
+            else
+            {
+                var atanmisDersIds = _context.DersEgitmenler
+                    .Where(de => de.KullaniciId == user.Id)
+                    .Select(de => de.DersId);
+                sorgu = sorgu.Where(s => atanmisDersIds.Contains(s.DersId));
+            }
+
+            return View(await sorgu.ToListAsync());
         }
 
         // GET: Sinavlar/Details/5
         public async Task<IActionResult> Details(int? id)
         {
-            if (id == null)
-            {
-                return NotFound();
-            }
+            if (id == null) return NotFound();
 
             var sinav = await _context.Sinavlar
                 .Include(s => s.Ders)
                 .FirstOrDefaultAsync(m => m.Id == id);
-            if (sinav == null)
-            {
-                return NotFound();
-            }
+            if (sinav == null) return NotFound();
 
+            if (!await DerseGoruntulemeYetkiliMiAsync(sinav.DersId)) return Forbid();
+
+            ViewBag.IslemYetkiliMi = await DerseIslemYetkiliMiAsync(sinav.DersId);
             return View(sinav);
         }
 
-        // GET: Sinavlar/Create
-        public IActionResult Create()
+        // GET: Sinavlar/Create (Yalnızca derse atanmış Öğretim Elemanı / Yardımcı)
+        public async Task<IActionResult> Create()
         {
-            ViewData["DersId"] = new SelectList(_context.Dersler, "Id", "DersAdi");
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return RedirectToAction("Login", "Account");
+
+            var yetkiliDersler = await _context.DersEgitmenler
+                .Where(de => de.KullaniciId == user.Id)
+                .Include(de => de.Ders)
+                    .ThenInclude(d => d.AkademikDonem)
+                .Where(de => de.Ders.AkademikDonem == null || !de.Ders.AkademikDonem.ArsivlendiMi)
+                .Select(de => de.Ders)
+                .ToListAsync();
+
+            if (!yetkiliDersler.Any()) return Forbid();
+
+            ViewData["DersId"] = new SelectList(yetkiliDersler, "Id", "DersAdi");
             return View();
         }
 
         // POST: Sinavlar/Create
-        // To protect from overposting attacks, enable the specific properties you want to bind to.
-        // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create([Bind("Id,Tarih,ToplamPuan,KitapcikSayisi,SoruSayisi,Tur,Sekil,DersId")] Sinav sinav)
         {
-            // Kural: çoktan seçmelide kitapçık sayısı en az 1 olmalı
+            if (!await DerseIslemYetkiliMiAsync(sinav.DersId)) return Forbid();
+
             if (sinav.Sekil == SinavSekli.CoktanSecmeli && sinav.KitapcikSayisi < 1)
             {
                 ModelState.AddModelError(nameof(sinav.KitapcikSayisi),
@@ -68,7 +130,6 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             if (ModelState.IsValid)
             {
-                // Her soru için bir satır oluştur, puanı eşit paylaştır
                 decimal soruPuani = Math.Round(sinav.ToplamPuan / sinav.SoruSayisi, 2);
                 for (int i = 1; i <= sinav.SoruSayisi; i++)
                 {
@@ -79,38 +140,42 @@ namespace SinavBasariAnalizSistemi.Controllers
                 await _context.SaveChangesAsync();
                 return RedirectToAction(nameof(Index));
             }
-            ViewData["DersId"] = new SelectList(_context.Dersler, "Id", "DersAdi", sinav.DersId);
+
+            var user = await _userManager.GetUserAsync(User);
+            var yetkiliDersler = await _context.DersEgitmenler
+                .Where(de => de.KullaniciId == user!.Id)
+                .Select(de => de.Ders)
+                .ToListAsync();
+            ViewData["DersId"] = new SelectList(yetkiliDersler, "Id", "DersAdi", sinav.DersId);
             return View(sinav);
         }
 
         // GET: Sinavlar/Edit/5
         public async Task<IActionResult> Edit(int? id)
         {
-            if (id == null)
-            {
-                return NotFound();
-            }
+            if (id == null) return NotFound();
 
             var sinav = await _context.Sinavlar.FindAsync(id);
-            if (sinav == null)
-            {
-                return NotFound();
-            }
-            ViewData["DersId"] = new SelectList(_context.Dersler, "Id", "DersAdi", sinav.DersId);
+            if (sinav == null) return NotFound();
+
+            if (!await DerseIslemYetkiliMiAsync(sinav.DersId)) return Forbid();
+
+            var user = await _userManager.GetUserAsync(User);
+            var yetkiliDersler = await _context.DersEgitmenler
+                .Where(de => de.KullaniciId == user!.Id)
+                .Select(de => de.Ders)
+                .ToListAsync();
+            ViewData["DersId"] = new SelectList(yetkiliDersler, "Id", "DersAdi", sinav.DersId);
             return View(sinav);
         }
 
         // POST: Sinavlar/Edit/5
-        // To protect from overposting attacks, enable the specific properties you want to bind to.
-        // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Edit(int id, [Bind("Id,Tarih,ToplamPuan,KitapcikSayisi,SoruSayisi,Tur,Sekil,DersId")] Sinav sinav)
         {
-            if (id != sinav.Id)
-            {
-                return NotFound();
-            }
+            if (id != sinav.Id) return NotFound();
+            if (!await DerseIslemYetkiliMiAsync(sinav.DersId)) return Forbid();
 
             if (ModelState.IsValid)
             {
@@ -121,36 +186,25 @@ namespace SinavBasariAnalizSistemi.Controllers
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    if (!SinavExists(sinav.Id))
-                    {
-                        return NotFound();
-                    }
-                    else
-                    {
-                        throw;
-                    }
+                    if (!SinavExists(sinav.Id)) return NotFound();
+                    else throw;
                 }
                 return RedirectToAction(nameof(Index));
             }
-            ViewData["DersId"] = new SelectList(_context.Dersler, "Id", "DersAdi", sinav.DersId);
             return View(sinav);
         }
 
         // GET: Sinavlar/Delete/5
         public async Task<IActionResult> Delete(int? id)
         {
-            if (id == null)
-            {
-                return NotFound();
-            }
+            if (id == null) return NotFound();
 
             var sinav = await _context.Sinavlar
                 .Include(s => s.Ders)
                 .FirstOrDefaultAsync(m => m.Id == id);
-            if (sinav == null)
-            {
-                return NotFound();
-            }
+            if (sinav == null) return NotFound();
+
+            if (!await DerseIslemYetkiliMiAsync(sinav.DersId)) return Forbid();
 
             return View(sinav);
         }
@@ -163,12 +217,14 @@ namespace SinavBasariAnalizSistemi.Controllers
             var sinav = await _context.Sinavlar.FindAsync(id);
             if (sinav != null)
             {
+                if (!await DerseIslemYetkiliMiAsync(sinav.DersId)) return Forbid();
                 _context.Sinavlar.Remove(sinav);
             }
 
             await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
         }
+
         // GET: Sinavlar/AnahtarGir/3
         public async Task<IActionResult> AnahtarGir(int? id)
         {
@@ -178,6 +234,8 @@ namespace SinavBasariAnalizSistemi.Controllers
                 .Include(s => s.Ders)
                 .FirstOrDefaultAsync(s => s.Id == id);
             if (sinav == null) return NotFound();
+
+            if (!await DerseIslemYetkiliMiAsync(sinav.DersId)) return Forbid();
 
             ViewBag.Anahtarlar = await _context.CevapAnahtarlari
                 .Include(c => c.Soru)
@@ -197,11 +255,12 @@ namespace SinavBasariAnalizSistemi.Controllers
                 .FirstOrDefaultAsync(s => s.Id == id);
             if (sinav == null) return NotFound();
 
+            if (!await DerseIslemYetkiliMiAsync(sinav.DersId)) return Forbid();
+
             kitapcik = (kitapcik ?? "").Trim().ToUpper();
             anahtarMetni = (anahtarMetni ?? "").Replace(" ", "").Trim().ToUpper();
             var sorular = sinav.Sorular.OrderBy(s => s.SoruNo).ToList();
 
-            // Kontroller: ilk uyan hata mesajı gösterilir
             string? hata = null;
             if (sinav.Sekil != SinavSekli.CoktanSecmeli)
                 hata = "Cevap anahtarı sadece çoktan seçmeli sınavlar için girilir.";
@@ -218,7 +277,6 @@ namespace SinavBasariAnalizSistemi.Controllers
                 return RedirectToAction(nameof(AnahtarGir), new { id });
             }
 
-            // Bu kitapçık için önceden girilmiş satırlar varsa güncelle, yoksa ekle
             var mevcutlar = await _context.CevapAnahtarlari
                 .Where(c => c.Soru.SinavId == id && c.Kitapcik == kitapcik)
                 .ToDictionaryAsync(c => c.SoruId);
@@ -245,6 +303,7 @@ namespace SinavBasariAnalizSistemi.Controllers
             TempData["Basari"] = $"Kitapçık {kitapcik} anahtarı kaydedildi.";
             return RedirectToAction(nameof(AnahtarGir), new { id });
         }
+
         // GET: Sinavlar/OptikYukle/3
         public async Task<IActionResult> OptikYukle(int? id)
         {
@@ -254,6 +313,8 @@ namespace SinavBasariAnalizSistemi.Controllers
                 .FirstOrDefaultAsync(s => s.Id == id);
 
             if (sinav == null) return NotFound();
+            if (!await DerseIslemYetkiliMiAsync(sinav.DersId)) return Forbid();
+
             return View(sinav);
         }
 
@@ -267,6 +328,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                 .FirstOrDefaultAsync(s => s.Id == id);
 
             if (sinav == null) return NotFound();
+            if (!await DerseIslemYetkiliMiAsync(sinav.DersId)) return Forbid();
 
             if (optikDosya == null || optikDosya.Length == 0)
             {
@@ -293,15 +355,13 @@ namespace SinavBasariAnalizSistemi.Controllers
                         string kitapcik = parcalar[1].Trim().ToUpper();
                         string cevaplar = parcalar[2].Trim().ToUpper();
 
-                        // 1. Adım: Öğrenci sistemde var mı kontrol et
                         var ogrenci = await _context.Ogrenciler.FirstOrDefaultAsync(o => o.OgrenciNo == ogrNo);
                         if (ogrenci == null)
                         {
                             bulunamayanOgrenciler.Add(ogrNo);
-                            continue; // Öğrenci yoksa bu satırı atla
+                            continue;
                         }
 
-                        // 2. Adım: OgrenciSinav kaydını bul veya oluştur
                         var ogrenciSinav = await _context.OgrenciSinavlar
                             .Include(os => os.OgrenciCevaplari)
                             .FirstOrDefaultAsync(os => os.SinavId == id && os.OgrenciId == ogrenci.Id);
@@ -317,16 +377,14 @@ namespace SinavBasariAnalizSistemi.Controllers
                                 NihaiPuan = 0
                             };
                             _context.OgrenciSinavlar.Add(ogrenciSinav);
-                            await _context.SaveChangesAsync(); // ID oluşması için kaydediyoruz
+                            await _context.SaveChangesAsync();
                         }
                         else
                         {
-                            // Eski cevapları temizle (mükerrer okunmayı engellemek için)
                             _context.OgrenciCevaplar.RemoveRange(ogrenciSinav.OgrenciCevaplari);
                             ogrenciSinav.Kitapcik = kitapcik;
                         }
 
-                        // 3. Adım: Öğrencinin harf cevaplarını soru sırasına göre sisteme gir
                         for (int i = 0; i < sorular.Count && i < cevaplar.Length; i++)
                         {
                             string sik = cevaplar[i].ToString();
@@ -335,7 +393,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                                 SoruId = sorular[i].Id,
                                 OgrenciSinavId = ogrenciSinav.Id,
                                 VerilenSik = sik,
-                                AlinanPuan = 0 // Puanlama bir sonraki adımda yapılacak
+                                AlinanPuan = 0
                             });
                         }
                         eklenenOgrenciSayisi++;
@@ -349,7 +407,7 @@ namespace SinavBasariAnalizSistemi.Controllers
             if (bulunamayanOgrenciler.Any())
             {
                 mesaj += $" Sistemde kayıtlı olmayan şu numaralar atlandı: {string.Join(", ", bulunamayanOgrenciler)}";
-                TempData["Hata"] = mesaj; // Uyarı niteliğinde göstermek için
+                TempData["Hata"] = mesaj;
             }
             else
             {
@@ -358,6 +416,7 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             return RedirectToAction(nameof(OptikYukle), new { id });
         }
+
         private bool SinavExists(int id)
         {
             return _context.Sinavlar.Any(e => e.Id == id);

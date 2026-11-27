@@ -140,7 +140,10 @@
                     <h4 class="fw-bold text-dark">Sisteme Giriş</h4>
                     <p class="text-muted small">Lütfen kurumsal bilgilerinizi giriniz.</p>
                 </div>
-
+                @if (TempData["Bilgi"] != null)
+                {
+                    <div class="alert alert-success py-2 small">@TempData["Bilgi"]</div>
+                }
                 @if (ViewBag.Hata != null)
                 {
                     <div class="alert alert-danger py-2 small">@ViewBag.Hata</div>

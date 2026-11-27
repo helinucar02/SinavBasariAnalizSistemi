@@ -2,10 +2,12 @@
 
 @{
     ViewData["Title"] = "Ders Panosu";
+    var atanmisDersIdler = ViewBag.AtanmisDersIdler as List<int> ?? new List<int>();
+    bool dersEkleyebilirMi = (bool)(ViewBag.DersEkleyebilirMi ?? false);
 }
 
 <div class="container-fluid py-4 px-4 mb-5">
-    <!-- Üst Filtre Alanı (İşlevselleştirilmiş) -->
+    <!-- Üst Filtre Alanı -->
     <div class="d-flex align-items-center mb-4 gap-3">
         <label class="fw-bold text-secondary small">Akademik Yıl:</label>
         <div style="width: 200px;">
@@ -23,7 +25,7 @@
         {
             @foreach (var ders in Model)
             {
-                // Veritabanındaki akademik yılı karta data attribute olarak ekliyoruz
+                bool islemYetkili = atanmisDersIdler.Contains(ders.Id);
                 <div class="col-md-4 col-lg-3 ders-kart" data-yil="@ders.AkademikYil">
                     <a asp-action="Details" asp-route-id="@ders.Id" class="text-decoration-none">
                         <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100 position-relative course-card">
@@ -37,7 +39,21 @@
                             </div>
                             <div class="mt-2">
                                 <p class="text-muted small mb-0 text-truncate">@ders.DersAdi</p>
-                                <span class="badge bg-light text-secondary border mt-2" style="font-size: 0.75rem;">@ders.AkademikYil</span>
+                                <div class="d-flex flex-wrap gap-1 mt-2">
+                                    <span class="badge bg-light text-secondary border" style="font-size: 0.75rem;">@ders.AkademikYil</span>
+                                    @if (islemYetkili)
+                                    {
+                                        <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle" style="font-size: 0.72rem;">
+                                            <i class="fa-solid fa-pen-to-square me-1"></i>Eğitmen Yetkili
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary bg-opacity-10 text-secondary border" style="font-size: 0.72rem;">
+                                            <i class="fa-solid fa-eye me-1"></i>İzleme / Rapor
+                                        </span>
+                                    }
+                                </div>
                             </div>
                         </div>
                     </a>
@@ -47,17 +63,20 @@
         else
         {
             <div class="col-12 text-center py-5">
-                <p class="text-muted">Henüz kayıtlı bir dersiniz bulunmuyor.</p>
+                <p class="text-muted">Yetkiniz kapsamında kayıtlı bir ders bulunmuyor.</p>
             </div>
         }
     </div>
 
-    <!-- Yeni Ders Ekle Butonu -->
-    <div class="d-flex justify-content-end mt-5">
-        <a asp-action="Create" class="btn btn-warning rounded-pill px-4 py-2 fw-bold shadow-sm d-inline-flex align-items-center gap-2 text-dark" style="background-color: #ffc107; border: none;">
-            <i class="fa-solid fa-plus"></i> Yeni Ders Ekle
-        </a>
-    </div>
+    <!-- Yeni Ders Ekle Butonu (Yalnızca Bölüm Başkanlığı) -->
+    @if (dersEkleyebilirMi)
+    {
+        <div class="d-flex justify-content-end mt-5">
+            <a asp-action="Create" class="btn btn-warning rounded-pill px-4 py-2 fw-bold shadow-sm d-inline-flex align-items-center gap-2 text-dark" style="background-color: #ffc107; border: none;">
+                <i class="fa-solid fa-plus"></i> Yeni Ders Ekle
+            </a>
+        </div>
+    }
 </div>
 
 <style>
@@ -73,23 +92,20 @@
 </style>
 
 <script>
-    // Akademik yıla göre kartları filtreleme fonksiyonu
     function dersleriFiltrele() {
         var secilenYil = document.getElementById('akademikYilSecim').value;
         var kartlar = document.querySelectorAll('.ders-kart');
 
         kartlar.forEach(function(kart) {
             var dersYili = kart.getAttribute('data-yil');
-
             if (secilenYil === 'Tumu' || dersYili === secilenYil) {
-                kart.style.display = 'block'; // Göster
+                kart.style.display = 'block';
             } else {
-                kart.style.display = 'none';  // Gizle
+                kart.style.display = 'none';
             }
         });
     }
 
-    // Sayfa yüklendiğinde varsayılan filtreyi çalıştır
     document.addEventListener("DOMContentLoaded", function() {
         dersleriFiltrele();
     });
