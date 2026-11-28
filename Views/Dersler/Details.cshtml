@@ -1,161 +1,162 @@
 ﻿@model SinavBasariAnalizSistemi.Models.Ders
+@using SinavBasariAnalizSistemi.Models
 
 @{
-    ViewData["Title"] = Model.DersAdi + " - Sınav Yönetimi";
+    ViewData["Title"] = $"{Model.DersAdi} - Ders Detayı";
+    bool islemYetkiliMi = ViewBag.IslemYetkiliMi == true;
+    bool yardimciYonetebilirMi = ViewBag.YardimciYonetebilirMi == true;
+    int ogrenciSayisi = ViewBag.OgrenciSayisi != null ? (int)ViewBag.OgrenciSayisi : 0;
+    var sinavlar = ViewBag.Sinavlar as List<Sinav> ?? new List<Sinav>();
+    var egitmenAtamalari = ViewBag.EgitmenAtamalari as List<DersEgitmen> ?? new List<DersEgitmen>();
+    var adayYardimcilar = ViewBag.AdayYardimcilar as List<ApplicationUser> ?? new List<ApplicationUser>();
 }
 
 <div class="container py-4">
-    <!-- Üst Bilgi Alanı -->
+    @if (TempData["Basari"] != null)
+    {
+        <div class="alert alert-success py-2 small">@TempData["Basari"]</div>
+    }
+    @if (TempData["Hata"] != null)
+    {
+        <div class="alert alert-danger py-2 small">@TempData["Hata"]</div>
+    }
+
+    <!-- Üst Bilgi Kartı -->
     <div class="card border-0 shadow-sm rounded-4 p-4 mb-4 bg-white">
-        <div class="d-flex justify-content-between align-items-center">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
             <div>
                 <span class="badge bg-light text-dark border px-3 py-2 rounded-pill fw-bold mb-2">
                     <i class="fa-solid fa-book-bookmark text-warning me-1"></i> @Model.DersKodu
                 </span>
-                <h2 class="fw-bold text-dark mb-1">@Model.DersAdi</h2>
-                <p class="text-muted small mb-0">Akademik Yıl: @Model.AkademikYil | Dönem: @Model.Donem</p>
+                <h3 class="fw-bold text-dark mb-1">@Model.DersAdi</h3>
+                <p class="text-muted small mb-0">
+                    Akademik Yıl: <strong>@Model.AkademikYil</strong> &bull;
+                    Dönem: <strong>@Model.Donem</strong> &bull;
+                    Kayıtlı Öğrenci: <strong>@ogrenciSayisi</strong>
+                </p>
             </div>
-            <div>
-                <a asp-action="Index" class="btn btn-outline-secondary btn-sm px-3 rounded-pill">
+            <div class="d-flex flex-wrap gap-2">
+                @if (islemYetkiliMi)
+                {
+                    <a asp-controller="Optik" asp-action="DosyaYukle" asp-route-id="@Model.Id"
+                       class="btn btn-primary btn-sm px-3 rounded-pill fw-semibold">
+                        <i class="fa-solid fa-plus me-1"></i> Yeni Sınav Oluştur
+                    </a>
+                    <a asp-action="SinifListesiYukle" asp-route-id="@Model.Id"
+                       class="btn btn-outline-secondary btn-sm px-3 rounded-pill">
+                        <i class="fa-solid fa-file-excel me-1"></i> Sınıf Listesi Yükle
+                    </a>
+                }
+                <a asp-action="Index" class="btn btn-outline-dark btn-sm px-3 rounded-pill">
                     <i class="fa-solid fa-arrow-left me-1"></i> Derslere Dön
                 </a>
             </div>
         </div>
     </div>
 
-    <!-- Slayttaki 4 Temel Sınav/Değerlendirme Kartı -->
-    <h5 class="fw-bold text-dark mb-3"><i class="fa-solid fa-layer-group me-2 text-primary"></i>Sınav Türleri ve Değerlendirme</h5>
-
     <div class="row g-4">
-        <!-- Vize Kartı -->
-        <div class="col-md-3">
-            <div class="card border-0 shadow-sm rounded-4 h-100 text-center p-3 position-relative">
-                <div class="card-body">
-                    <div class="icon-box bg-light text-primary rounded-circle mx-auto mb-3 d-flex align-items-center justify-content-center" style="width: 60px; height: 60px;">
-                        <i class="fa-solid fa-file-pen fa-2x"></i>
-                        </i>
-                    </div>
-                    <h5 class="fw-bold text-dark">Vize</h5>
-                    <p class="text-muted small">Ara sınav değerlendirmesi ve optik okuma.</p>
-
-                    <div class="dropdown mt-3">
-                        <button class="btn btn-outline-primary btn-sm dropdown-toggle w-100 rounded-pill" type="button" data-bs-toggle="dropdown">
-                            İşlemler
-                        </button>
-                        <ul class="dropdown-menu shadow border-0 w-100 text-center">
-                            <li><a class="dropdown-item small fw-bold text-primary" href="#" data-bs-toggle="modal" data-bs-target="#sinavTuruModal"><i class="fa-solid fa-plus me-1"></i> Yeni Sınav Girişi</a></li>
-                            <li><a class="dropdown-item small" href="#"><i class="fa-solid fa-pen-to-square me-1"></i> Sınavı Düzenle</a></li>
-                            <li><a class="dropdown-item small text-success" href="#"><i class="fa-solid fa-chart-pie me-1"></i> Analiz Gör</a></li>
-                        </ul>
-                    </div>
+        <!-- Derse Ait Sınavlar -->
+        <div class="col-lg-8">
+            <div class="card border-0 shadow-sm rounded-4 bg-white">
+                <div class="card-header bg-white py-3 px-4 fw-bold text-dark">
+                    <i class="fa-solid fa-clipboard-list me-2 text-primary"></i>Derse Ait Sınavlar (@sinavlar.Count)
+                </div>
+                <div class="card-body table-responsive p-0">
+                    @if (sinavlar.Any())
+                    {
+                        <table class="table table-hover align-middle mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="px-4">Sınav / Bileşen</th>
+                                    <th>Tür</th>
+                                    <th>Tarih</th>
+                                    <th class="text-center">Soru / Puan</th>
+                                    <th class="text-end pe-4">İşlem</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var s in sinavlar)
+                                {
+                                    <tr>
+                                        <td class="px-4 fw-semibold text-dark">
+                                            @(string.IsNullOrWhiteSpace(s.Baslik) ? $"{s.Tur} Sınavı" : s.Baslik)
+                                        </td>
+                                        <td>@s.Sekil</td>
+                                        <td>@s.Tarih.ToString("dd.MM.yyyy")</td>
+                                        <td class="text-center">@s.SoruSayisi Soru / @s.ToplamPuan Puan</td>
+                                        <td class="text-end pe-4">
+                                            <a asp-controller="Optik" asp-action="CevapAnahtari" asp-route-id="@Model.Id" asp-route-sinavId="@s.Id"
+                                               class="btn btn-sm btn-outline-primary rounded-pill px-3">
+                                                Sürece Git
+                                            </a>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                    else
+                    {
+                        <div class="p-4 text-muted small">
+                            Bu ders için henüz oluşturulmuş sınav bulunmuyor. Başlamak için <strong>Yeni Sınav Oluştur</strong> butonunu kullanabilirsin.
+                        </div>
+                    }
                 </div>
             </div>
         </div>
 
-        <!-- Final Kartı -->
-        <div class="col-md-3">
-            <div class="card border-0 shadow-sm rounded-4 h-100 text-center p-3 position-relative">
-                <div class="card-body">
-                    <div class="icon-box bg-light text-success rounded-circle mx-auto mb-3 d-flex align-items-center justify-content-center" style="width: 60px; height: 60px;">
-                        <i class="fa-solid fa-graduation-cap fa-2x"></i>
-                    </div>
-                    <h5 class="fw-bold text-dark">Final</h5>
-                    <p class="text-muted small">Dönem sonu bitirme sınavı değerlendirmesi.</p>
-
-                    <div class="dropdown mt-3">
-                        <button class="btn btn-outline-success btn-sm dropdown-toggle w-100 rounded-pill" type="button" data-bs-toggle="dropdown">
-                            İşlemler
-                        </button>
-                        <ul class="dropdown-menu shadow border-0 w-100 text-center">
-                            <li><a class="dropdown-item small fw-bold text-success" href="#" data-bs-toggle="modal" data-bs-target="#sinavTuruModal"><i class="fa-solid fa-plus me-1"></i> Yeni Sınav Girişi</a></li>
-                            <li><a class="dropdown-item small" href="#"><i class="fa-solid fa-pen-to-square me-1"></i> Sınavı Düzenle</a></li>
-                            <li><a class="dropdown-item small text-success" href="#"><i class="fa-solid fa-chart-pie me-1"></i> Analiz Gör</a></li>
-                        </ul>
-                    </div>
+        <!-- Ders Eğitmenleri & Yardımcı Atama -->
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-sm rounded-4 bg-white">
+                <div class="card-header bg-white py-3 px-4 fw-bold text-dark">
+                    <i class="fa-solid fa-users me-2 text-success"></i>Ders Eğitmenleri
                 </div>
-            </div>
-        </div>
+                <div class="card-body p-4">
+                    <ul class="list-group list-group-flush mb-3 small">
+                        @foreach (var atama in egitmenAtamalari)
+                        {
+                            <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                                <div>
+                                    <span class="fw-semibold text-dark">@atama.Kullanici?.AdSoyad</span>
+                                    <span class="badge @(atama.YardimciMi ? "bg-info text-dark" : "bg-secondary") ms-1">
+                                        @(atama.YardimciMi ? "Yardımcı" : "Sorumlu")
+                                    </span>
+                                </div>
 
-        <!-- Bütünleme Kartı -->
-        <div class="col-md-3">
-            <div class="card border-0 shadow-sm rounded-4 h-100 text-center p-3 position-relative">
-                <div class="card-body">
-                    <div class="icon-box bg-light text-warning rounded-circle mx-auto mb-3 d-flex align-items-center justify-content-center" style="width: 60px; height: 60px;">
-                        <i class="fa-solid fa-rotate-right fa-2x"></i>
-                    </div>
-                    <h5 class="fw-bold text-dark">Bütünleme</h5>
-                    <p class="text-muted small">Telafi ve bütünleme sınavı işlemleri.</p>
+                                @if (yardimciYonetebilirMi && atama.YardimciMi)
+                                {
+                                    <form asp-action="YardimciKaldir" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="dersId" value="@Model.Id" />
+                                        <input type="hidden" name="kullaniciId" value="@atama.KullaniciId" />
+                                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2">Kaldır</button>
+                                    </form>
+                                }
+                            </li>
+                        }
+                    </ul>
 
-                    <div class="dropdown mt-3">
-                        <button class="btn btn-outline-warning btn-sm dropdown-toggle w-100 rounded-pill text-dark" type="button" data-bs-toggle="dropdown">
-                            İşlemler
-                        </button>
-                        <ul class="dropdown-menu shadow border-0 w-100 text-center">
-                            <li><a class="dropdown-item small fw-bold text-warning" href="#" data-bs-toggle="modal" data-bs-target="#sinavTuruModal"><i class="fa-solid fa-plus me-1"></i> Yeni Sınav Girişi</a></li>
-                            <li><a class="dropdown-item small" href="#"><i class="fa-solid fa-pen-to-square me-1"></i> Sınavı Düzenle</a></li>
-                            <li><a class="dropdown-item small text-success" href="#"><i class="fa-solid fa-chart-pie me-1"></i> Analiz Gör</a></li>
-                        </ul>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Dönem Değerlendirme Kartı -->
-        <div class="col-md-3">
-            <div class="card border-0 shadow-sm rounded-4 h-100 text-center p-3 position-relative bg-light">
-                <div class="card-body">
-                    <div class="icon-box bg-white text-secondary rounded-circle mx-auto mb-3 d-flex align-items-center justify-content-center shadow-sm" style="width: 60px; height: 60px;">
-                        <i class="fa-solid fa-chart-column fa-2x"></i>
-                    </div>
-                    <h5 class="fw-bold text-dark">Dönem Değerlendirme</h5>
-                    <p class="text-muted small">Tüm sınavların bütünleşik başarı analizi.</p>
-
-                    <div class="mt-4 pt-2">
-                        <a href="#" class="btn btn-dark btn-sm w-100 rounded-pill shadow-sm">
-                            <i class="fa-solid fa-chart-line me-1"></i> Raporu Gör
-                        </a>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- MODAL (POPUP) -->
-<div class="modal fade" id="sinavTuruModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content border-0 shadow-lg rounded-4 p-3">
-            <div class="modal-header border-0 pb-0">
-                <h5 class="modal-title fw-bold text-dark">Vize İçin Sınav Türü Seçin</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body">
-                <p class="text-muted small mb-4">Devam etmeden önce hangi sınav türü ile ilerleyeceğinizi belirleyin.</p>
-
-                <!-- Çoktan Seçmeli (Ders ID'si ile Optik Yükleme sayfasına yönlendirir) -->
-                <div class="card border mb-3 rounded-3 shadow-sm hover-card" style="cursor: pointer;" onclick="location.href='@Url.Action("DosyaYukle", "Optik", new { id = Model.Id })'">
-                    <div class="card-body d-flex align-items-center gap-3">
-                        <div class="bg-primary text-white p-3 rounded-3">
-                            <i class="fa-solid fa-list-check fa-lg"></i>
-                        </div>
-                        <div>
-                            <h6 class="fw-bold mb-1 text-dark">Çoktan Seçmeli</h6>
-                            <p class="text-muted small mb-0">Optik ve cevap anahtarlarıyla mevcut akışa devam edin.</p>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Açık Uçlu -->
-                <div class="card border rounded-3 shadow-sm hover-card" style="cursor: pointer;">
-                    <div class="card-body d-flex align-items-center gap-3">
-                        <div class="bg-secondary text-white p-3 rounded-3">
-                            <i class="fa-solid fa-pen-nib fa-lg"></i>
-                        </div>
-                        <div>
-                            <h6 class="fw-bold mb-1 text-dark">Açık Uçlu</h6>
-                            <p class="text-muted small mb-0">Sorular tek tek, elle puanlama sistemi.</p>
-                        </div>
-                    </div>
+                    @if (yardimciYonetebilirMi)
+                    {
+                        @if (adayYardimcilar.Any())
+                        {
+                            <form asp-action="YardimciEkle" method="post" class="d-flex gap-2">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="dersId" value="@Model.Id" />
+                                <select name="kullaniciId" class="form-select form-select-sm">
+                                    @foreach (var aday in adayYardimcilar)
+                                    {
+                                        <option value="@aday.Id">@aday.AdSoyad</option>
+                                    }
+                                </select>
+                                <button type="submit" class="btn btn-sm btn-success text-nowrap px-3">Yardımcı Ekle</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <div class="text-muted small">Eklenebilecek uygun öğretim elemanı bulunmuyor.</div>
+                        }
+                    }
                 </div>
             </div>
         </div>
