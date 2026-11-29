@@ -1,234 +1,327 @@
-﻿@{
-    ViewData["Title"] = "Yeni Sınav Girişi - 2. Adım";
-    var ders = ViewBag.Ders as SinavBasariAnalizSistemi.Models.Ders;
+﻿@using SinavBasariAnalizSistemi.Models
+@{
+    ViewData["Title"] = "Cevap Anahtarı Belirleme (2. Adım)";
+    var ders = ViewBag.Ders as Ders;
+    var sinav = ViewBag.Sinav as Sinav;
+    var optikSatirlar = ViewBag.OptikSatirlar as List<string> ?? new List<string>();
+    var mevcutAnahtarlar = ViewBag.MevcutAnahtarlar as Dictionary<string, string> ?? new Dictionary<string, string>();
+
+    int soruSayisi = sinav?.SoruSayisi ?? 25;
+    int kitapcikSayisi = sinav?.KitapcikSayisi ?? 1;
+    decimal toplamPuan = sinav?.ToplamPuan ?? 100m;
+    decimal varsayilanSoruPuani = soruSayisi > 0 ? Math.Round(toplamPuan / soruSayisi, 2) : 4m;
+    var kitapcikHarfleri = Enumerable.Range(0, Math.Max(1, kitapcikSayisi))
+        .Select(i => ((char)('A' + i)).ToString())
+        .ToList();
+    var sorular = sinav?.Sorular?.OrderBy(s => s.SoruNo).ToList() ?? new List<Soru>();
 }
 
+<style>
+    .sba-header-bar {
+        background: linear-gradient(90deg, #0b2545 0%, #13315c 100%);
+        color: #ffffff;
+        border-bottom: 3px solid #ffc107;
+    }
+
+    .sba-step-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        font-size: 0.82rem;
+        background-color: #f8f9fa;
+        color: #6c757d;
+        border: 1px solid #e9ecef;
+    }
+
+        .sba-step-pill.done {
+            background-color: #e8f5e9;
+            color: #1b5e20;
+            border-color: #c8e6c9;
+            font-weight: 600;
+        }
+
+            .sba-step-pill.done .sba-step-num {
+                background-color: #2e7d32;
+                color: #ffffff;
+            }
+
+        .sba-step-pill.active {
+            background-color: #0b2545;
+            color: #ffffff;
+            border-color: #0b2545;
+            font-weight: 600;
+        }
+
+            .sba-step-pill.active .sba-step-num {
+                background-color: #ffc107;
+                color: #0b2545;
+            }
+
+    .sba-step-num {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.72rem;
+        font-weight: 700;
+        background-color: #e9ecef;
+        color: #495057;
+    }
+
+    .sba-kitapcik-card {
+        border-radius: 14px;
+        border: 1px solid #e2e8f0;
+        border-top: 4px solid #0b2545;
+        background-color: #ffffff;
+    }
+
+    .sik-btn {
+        width: 38px;
+        height: 38px;
+        font-size: 0.85rem;
+        transition: all 0.15s ease;
+    }
+</style>
+
 <div class="container py-4">
-    <!-- Sadeleştirilmiş Üst Breadcrumb -->
-    <div class="text-muted small mb-4">
-        <i class="fa-solid fa-book-open me-1"></i> @ders?.DersKodu - @ders?.DersAdi / <span class="text-dark fw-bold">Cevap Anahtarı Belirleme</span>
+    <div class="mb-3 small text-muted">
+        <span>Sınav Süreci</span>
+        <span class="mx-1">/</span>
+        <span class="fw-semibold text-dark">@ders?.DersKodu - @ders?.DersAdi</span>
+        <span class="mx-1">/</span>
+        <span class="text-primary fw-semibold">2. Adım: Cevap Anahtarı Belirleme</span>
     </div>
 
-    <!-- 5 Adımlı İlerleme Çubuğu -->
-    <div class="d-flex justify-content-center align-items-center mb-5 position-relative">
-        <div class="bg-light position-absolute" style="height: 2px; width: 70%; top: 20px; z-index: 1;"></div>
-
-        <!-- 1. Adım (Tamamlandı) -->
-        <div class="text-center position-relative mx-4" style="z-index: 2;">
-            <div class="rounded-circle d-flex align-items-center justify-content-center bg-success text-white fw-bold mb-2 mx-auto shadow-sm" style="width: 45px; height: 45px; font-size: 1.2rem;">
-                <i class="fa-solid fa-check"></i>
-            </div>
-            <span class="small text-muted">Dosya Yükleme</span>
-        </div>
-
-        <!-- 2. Adım (Aktif) -->
-        <div class="text-center position-relative mx-4" style="z-index: 2;">
-            <div class="rounded-circle d-flex align-items-center justify-content-center bg-warning text-white fw-bold mb-2 mx-auto" style="width: 45px; height: 45px; font-size: 1.2rem;">2</div>
-            <span class="small fw-bold text-dark">Cevap Anahtarı</span>
-        </div>
-
-        <!-- Diğer Adımlar (Pasif) -->
-        <div class="text-center position-relative mx-4" style="z-index: 2;">
-            <div class="rounded-circle d-flex align-items-center justify-content-center bg-white border text-muted fw-bold mb-2 mx-auto shadow-sm" style="width: 45px; height: 45px; font-size: 1.2rem;">3</div>
-            <span class="small text-muted">Veri Eşleştirme</span>
-        </div>
-        <div class="text-center position-relative mx-4" style="z-index: 2;">
-            <div class="rounded-circle d-flex align-items-center justify-content-center bg-white border text-muted fw-bold mb-2 mx-auto shadow-sm" style="width: 45px; height: 45px; font-size: 1.2rem;">4</div>
-            <span class="small text-muted">Not Düzenleme</span>
-        </div>
-        <div class="text-center position-relative mx-4" style="z-index: 2;">
-            <div class="rounded-circle d-flex align-items-center justify-content-center bg-white border text-muted fw-bold mb-2 mx-auto shadow-sm" style="width: 45px; height: 45px; font-size: 1.2rem;">5</div>
-            <span class="small text-muted">Öğrenme Çıktıları</span>
-        </div>
-    </div>
-
-    <!-- İçerik Kartı -->
-    <div class="card border-0 shadow-sm rounded-4 p-5 bg-white">
-        <form action="@Url.Action("VeriEslestirme", "Optik", new { id = ders?.Id })" method="post">
-
-            <!-- Üst Ayarlar Bölümü -->
-            <div class="row align-items-center mb-5 g-4">
-                <div class="col-md-3">
-                    <label class="form-label fw-bold small text-dark">Maksimum Puan</label>
-                    <input type="number" name="MaksPuan" class="form-control p-2 bg-light border-0" value="100" />
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label fw-bold small text-dark">Kitapçık Sayısı</label>
-                    <select id="kitapcikSayisi" name="KitapcikSayisi" class="form-select p-2 bg-light border-0">
-                        <option value="1">1 (A)</option>
-                        <option value="2">2 (A, B)</option>
-                    </select>
-                </div>
-                <div class="col-md-6 d-flex align-items-center gap-4 mt-md-5">
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="DinamikPuan" checked id="dinamikPuan" style="accent-color: #ffc107; transform: scale(1.2);">
-                        <label class="form-check-label fw-bold small text-dark ms-1" for="dinamikPuan">
-                            Puanları Dinamik Dağıt
-                        </label>
-                    </div>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="CokluSik" id="cokluSik" style="transform: scale(1.2);">
-                        <label class="form-check-label fw-bold small text-muted ms-1" for="cokluSik">
-                            Birden fazla şıkkı doğru kabul et
-                        </label>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Kitapçık A -->
-            <div class="border rounded-4 p-4 mb-4">
-                <h6 class="fw-bold mb-4">Kitapçık A</h6>
-
-                <div class="border border-warning rounded-4 p-4 mb-4 bg-warning bg-opacity-10" style="border-width: 2px !important;">
-                    <label class="fw-bold small text-dark mb-2">Optikten seç</label>
-                    <select class="form-select mb-3 p-2" id="optikSecA">
-                        <option value="">Satır seçin...</option>
-                        <option value="1">Satır 1: XXXXXXXXXX A ABCDEABCDE...</option>
-                        <option value="2">Satır 2: 0000000000 A ABCDEABCDE...</option>
-                    </select>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" id="manuelGirisA" onchange="toggleManuelGiris('A')">
-                        <label class="form-check-label fw-bold text-dark small" for="manuelGirisA">
-                            Optik dosyası kullanmadan manuel giriş yap
-                        </label>
-                    </div>
-                </div>
-
-                <!-- Hızlı Metin Girişi A (Başlangıçta Gizli) -->
-                <div id="hizliGirisA" class="mb-4 d-none p-3 bg-light border rounded-3">
-                    <label class="fw-bold small text-dark mb-2">Hızlı Metin Girişi (Kopyala/Yapıştır)</label>
-                    <div class="input-group shadow-sm">
-                        <span class="input-group-text bg-white border-end-0"><i class="fa-solid fa-paste text-muted"></i></span>
-                        <input type="text" class="form-control border-start-0 text-uppercase" id="txtHizliA" maxlength="25" placeholder="Örn: ABCDEABCDEABCDEABCDEABCDE" oninput="hizliGirisUygula('A', this.value)">
-                        <button class="btn btn-outline-secondary bg-white" type="button" onclick="document.getElementById('txtHizliA').value=''; hizliGirisUygula('A', '');"><i class="fa-solid fa-eraser"></i> Temizle</button>
-                    </div>
-                    <div class="form-text small text-muted mt-2"><i class="fa-solid fa-circle-info me-1"></i>25 karakterlik cevap anahtarını yapıştırdığınızda aşağıdaki şıklar otomatik işaretlenir.</div>
-                </div>
-
-                <h6 class="fw-bold small text-dark mb-3">Sorular (25)</h6>
-                <div id="sorularAlaniA" style="opacity: 0.5; pointer-events: none;">
-                    @for (int i = 1; i <= 25; i++)
-                    {
-                        <div class="border rounded-4 p-3 mb-3 bg-light d-flex justify-content-between align-items-center soru-satiri">
-                            <div class="d-flex align-items-center gap-4">
-                                <span class="fw-bold text-dark small" style="width: 60px;">Soru @i</span>
-                                <div class="d-flex gap-2 sik-grubu">
-                                    @foreach (var harf in new[] { "A", "B", "C", "D", "E" })
-                                    {
-                                        <button type="button" class="btn btn-white border rounded-circle fw-bold text-muted sik-btn" onclick="sikSec(this)" style="width:40px; height:40px;">@harf</button>
-                                    }
-                                </div>
-                            </div>
-                            <span class="text-muted small">Puan <span class="fw-bold text-dark ms-2 fs-6">4</span></span>
-                        </div>
-                    }
-                </div>
-            </div>
-
-            <!-- Kitapçık B (Başlangıçta Gizli) -->
-            <div id="kitapcikBContainer" class="border rounded-4 p-4 mb-4 d-none">
-                <h6 class="fw-bold mb-4">Kitapçık B</h6>
-
-                <div class="border border-warning rounded-4 p-4 mb-4 bg-warning bg-opacity-10" style="border-width: 2px !important;">
-                    <label class="fw-bold small text-dark mb-2">Optikten seç</label>
-                    <select class="form-select mb-3 p-2" id="optikSecB">
-                        <option value="">Satır seçin...</option>
-                        <option value="3">Satır 3: XXXXXXXXXX B EDCBAEDCBA...</option>
-                        <option value="4">Satır 4: 0000000000 B EDCBAEDCBA...</option>
-                    </select>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" id="manuelGirisB" onchange="toggleManuelGiris('B')">
-                        <label class="form-check-label fw-bold text-dark small" for="manuelGirisB">
-                            Optik dosyası kullanmadan manuel giriş yap
-                        </label>
-                    </div>
-                </div>
-
-                <!-- Hızlı Metin Girişi B (Başlangıçta Gizli) -->
-                <div id="hizliGirisB" class="mb-4 d-none p-3 bg-light border rounded-3">
-                    <label class="fw-bold small text-dark mb-2">Hızlı Metin Girişi (Kopyala/Yapıştır)</label>
-                    <div class="input-group shadow-sm">
-                        <span class="input-group-text bg-white border-end-0"><i class="fa-solid fa-paste text-muted"></i></span>
-                        <input type="text" class="form-control border-start-0 text-uppercase" id="txtHizliB" maxlength="25" placeholder="Örn: EDCBAEDCBAEDCBAEDCBAEDCBA" oninput="hizliGirisUygula('B', this.value)">
-                        <button class="btn btn-outline-secondary bg-white" type="button" onclick="document.getElementById('txtHizliB').value=''; hizliGirisUygula('B', '');"><i class="fa-solid fa-eraser"></i> Temizle</button>
-                    </div>
-                    <div class="form-text small text-muted mt-2"><i class="fa-solid fa-circle-info me-1"></i>25 karakterlik cevap anahtarını yapıştırdığınızda aşağıdaki şıklar otomatik işaretlenir.</div>
-                </div>
-
-                <h6 class="fw-bold small text-dark mb-3">Sorular (25)</h6>
-                <div id="sorularAlaniB" style="opacity: 0.5; pointer-events: none;">
-                    @for (int i = 1; i <= 25; i++)
-                    {
-                        <div class="border rounded-4 p-3 mb-3 bg-light d-flex justify-content-between align-items-center soru-satiri">
-                            <div class="d-flex align-items-center gap-4">
-                                <span class="fw-bold text-dark small" style="width: 60px;">Soru @i</span>
-                                <div class="d-flex gap-2 sik-grubu">
-                                    @foreach (var harf in new[] { "A", "B", "C", "D", "E" })
-                                    {
-                                        <button type="button" class="btn btn-white border rounded-circle fw-bold text-muted sik-btn" onclick="sikSec(this)" style="width:40px; height:40px;">@harf</button>
-                                    }
-                                </div>
-                            </div>
-                            <span class="text-muted small">Puan <span class="fw-bold text-dark ms-2 fs-6">4</span></span>
-                        </div>
-                    }
-                </div>
-            </div>
-
-            <!-- Alt Butonlar -->
-            <div class="d-flex justify-content-between mt-5">
-                <a href="@Url.Action("DosyaYukle", "Optik", new { id = ders?.Id })" class="btn btn-light rounded-pill px-4 py-2 fw-bold text-secondary border">
-                    <i class="fa-solid fa-chevron-left me-1"></i> Geri
+    <!-- 6 Adımlı İlerleme Çubuğu -->
+    <div class="card border-0 shadow-sm rounded-4 mb-4 bg-white">
+        <div class="card-body py-3 px-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <a asp-controller="Optik" asp-action="DosyaYukle" asp-route-id="@ders?.Id" asp-route-sinavId="@sinav?.Id"
+                   class="sba-step-pill done text-decoration-none">
+                    <span class="sba-step-num">1</span> Sınav &amp; Dosyalar
                 </a>
-                <button type="submit" class="btn btn-warning rounded-pill px-5 py-2 fw-bold text-dark border-0 shadow-sm" style="background-color: #ffc107;">
-                    İleri <i class="fa-solid fa-chevron-right ms-1"></i>
-                </button>
+                <span class="sba-step-pill active"><span class="sba-step-num">2</span> Cevap Anahtarı</span>
+                <span class="sba-step-pill"><span class="sba-step-num">3</span> Veri Eşleştirme</span>
+                <span class="sba-step-pill"><span class="sba-step-num">4</span> Not Düzenleme</span>
+                <span class="sba-step-pill"><span class="sba-step-num">5</span> Öğrenme Çıktıları</span>
+                <span class="sba-step-pill"><span class="sba-step-num">6</span> Analiz &amp; Rapor</span>
             </div>
-        </form>
+        </div>
+    </div>
+
+    @if (TempData["Hata"] != null)
+    {
+        <div class="alert alert-danger py-2 px-3 small rounded-3 shadow-sm">@TempData["Hata"]</div>
+    }
+    @if (TempData["Basari"] != null)
+    {
+        <div class="alert alert-success py-2 px-3 small rounded-3 shadow-sm">@TempData["Basari"]</div>
+    }
+
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
+        <div class="sba-header-bar py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h5 class="mb-0 fw-bold">@ders?.DersKodu &mdash; @ders?.DersAdi (@(sinav?.Tur.ToString() ?? "Sınav"))</h5>
+                <small class="text-white-50">1. adımda belirlenen sınav yapısına göre cevap anahtarını tanımlayın</small>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <span class="badge bg-warning text-dark fw-semibold px-3 py-2 rounded-pill">@soruSayisi Soru</span>
+                <span class="badge bg-light text-dark fw-semibold px-3 py-2 rounded-pill">@toplamPuan Puan</span>
+                <span class="badge bg-info text-dark fw-semibold px-3 py-2 rounded-pill">@kitapcikSayisi Kitapçık</span>
+            </div>
+        </div>
+
+        <div class="card-body p-4 p-md-5">
+            <form asp-controller="Optik" asp-action="CevapAnahtari" asp-route-id="@ders?.Id" method="post" id="cevapAnahtariForm">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="sinavId" value="@sinav?.Id" />
+
+                <!-- Seçenekler Çubuğu -->
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 mb-4 rounded-3 bg-light border">
+                    <div class="d-flex flex-wrap align-items-center gap-4">
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" name="DinamikPuan" value="true" checked id="dinamikPuan" onchange="puanlariYenidenHesapla()" />
+                            <label class="form-check-label fw-bold small text-dark" for="dinamikPuan">
+                                Puanları Eşit/Dinamik Dağıt (@toplamPuan puan)
+                            </label>
+                        </div>
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" name="CokluSik" value="true" id="cokluSik"
+                                   checked="@(sorular.Any(s => s.CokluDogruSik))" />
+                            <label class="form-check-label fw-bold small text-dark" for="cokluSik">
+                                Birden fazla şıkkı doğru kabul et
+                            </label>
+                        </div>
+                    </div>
+                    <span class="small text-muted">
+                        İptal edilen sorular puan dağılımından otomatik düşülür.
+                    </span>
+                </div>
+
+                @foreach (var kitapcik in kitapcikHarfleri)
+                {
+                    <div class="sba-kitapcik-card p-4 mb-4" data-kitapcik="@kitapcik">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+                            <h6 class="fw-bold mb-0 text-dark">Kitapçık @kitapcik</h6>
+                            @if (kitapcik != "A")
+                            {
+                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3"
+                                        onclick="kitapcikKopyala('A', '@kitapcik')">
+                                    Kitapçık A Cevaplarını Kopyala
+                                </button>
+                            }
+                        </div>
+
+                        <!-- Optik Satırdan Seçim / Manuel Giriş -->
+                        <div class="border border-warning rounded-4 p-3 mb-4 bg-warning bg-opacity-10">
+                            <label class="fw-bold small text-dark mb-2 d-block">Optik Dosyasından Cevap Anahtarı Satırı Seç</label>
+                            <select class="form-select form-select-sm mb-2" id="optikSec_@kitapcik" onchange="optikSatirdanUygula('@kitapcik', this)">
+                                <option value="">Satır seçin...</option>
+                                @foreach (var satir in optikSatirlar)
+                                {
+                                    var parcalar = satir.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                                    bool anahtarSatiriMi = parcalar.Length >= 2 && parcalar[0].All(c => c == '0');
+                                    string satirKitapcik = parcalar.Length >= 2 ? parcalar[1].ToUpper() : "A";
+
+                                    if (!anahtarSatiriMi || satirKitapcik == kitapcik)
+                                    {
+                                        <option value="@satir">@satir</option>
+                                    }
+                                }
+                            </select>
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" id="manuelGiris_@kitapcik" checked onchange="toggleManuelGiris('@kitapcik')" />
+                                <label class="form-check-label fw-semibold text-dark small" for="manuelGiris_@kitapcik">
+                                    Manuel giriş / düzenleme aktif
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Hızlı Metin Girişi -->
+                        <div id="hizliGiris_@kitapcik" class="mb-4 p-3 bg-light border rounded-3">
+                            <label class="fw-bold small text-dark mb-2 d-block">Hızlı Metin Girişi (Kopyala / Yapıştır)</label>
+                            <div class="input-group input-group-sm">
+                                <input type="text" class="form-control text-uppercase" id="txtHizli_@kitapcik" maxlength="@soruSayisi"
+                                       placeholder="@soruSayisi karakterlik cevap anahtarını yapıştırın (Örn: ABCDE...)"
+                                       oninput="hizliGirisUygula('@kitapcik', this.value)" />
+                                <button class="btn btn-outline-secondary" type="button"
+                                        onclick="document.getElementById('txtHizli_@kitapcik').value=''; hizliGirisUygula('@kitapcik', '');">
+                                    Temizle
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Soru Listesi -->
+                        <div id="sorularAlani_@kitapcik">
+                            @for (int i = 1; i <= soruSayisi; i++)
+                            {
+                                var soruKaydi = sorular.FirstOrDefault(s => s.SoruNo == i);
+                                string key = $"{kitapcik}_{i}";
+                                string kayitliCevap = mevcutAnahtarlar.ContainsKey(key) ? mevcutAnahtarlar[key] : "";
+                                decimal soruPuan = soruKaydi?.Puan ?? varsayilanSoruPuani;
+                                bool iptalMi = soruKaydi?.IptalEdildiMi ?? false;
+
+                                <div class="border rounded-3 p-3 mb-2 bg-light d-flex flex-wrap justify-content-between align-items-center gap-2 soru-satiri"
+                                     data-soru-no="@i">
+                                    <div class="d-flex flex-wrap align-items-center gap-3">
+                                        <span class="fw-bold text-dark small" style="width: 65px;">Soru @i</span>
+                                        <input type="hidden" name="Cevap_@(kitapcik)_@(i)" id="input_@(kitapcik)_@(i)" value="@kayitliCevap" />
+                                        <div class="d-flex gap-2 sik-grubu">
+                                            @foreach (var harf in new[] { "A", "B", "C", "D", "E" })
+                                            {
+                                                bool seciliMi = kayitliCevap.Contains(harf);
+                                                <button type="button"
+                                                        class="btn @(seciliMi ? "btn-warning text-dark shadow-sm" : "btn-white text-muted") border rounded-circle fw-bold sik-btn"
+                                                        data-harf="@harf"
+                                                        onclick="sikSec(this, '@kitapcik', @i)">
+                                                    @harf
+                                                </button>
+                                            }
+                                        </div>
+                                    </div>
+
+                                    <div class="d-flex align-items-center gap-3">
+                                        @if (kitapcik == "A")
+                                        {
+                                            <div class="d-inline-flex align-items-center gap-1">
+                                                <input class="form-check-input iptal-check mt-0" type="checkbox" name="Iptal_@i" value="true"
+                                                       id="iptal_@i" checked="@iptalMi" onchange="puanlariYenidenHesapla()" />
+                                                <label class="small text-danger fw-semibold mb-0" for="iptal_@i">İptal</label>
+                                            </div>
+                                            <div class="d-flex align-items-center gap-1">
+                                                <span class="text-muted small">Puan:</span>
+                                                <input type="number" name="Puan_@i" id="puan_@i" value="@soruPuan.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                                       step="0.25" min="0" max="@toplamPuan" oninput="ortakPuanlariYansit(@i)"
+                                                       class="form-control form-control-sm text-center fw-bold puan-input" style="width: 75px;" />
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-danger bg-opacity-10 text-danger @(iptalMi ? "" : "d-none")" id="iptalBadge_@(kitapcik)_@i">İptal</span>
+                                            <div class="d-flex align-items-center gap-1">
+                                                <span class="text-muted small">Puan:</span>
+                                                <span class="badge bg-light text-dark border fw-bold px-2 py-1" id="puanGoster_@(kitapcik)_@i">
+                                                    @soruPuan.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
+                                                </span>
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+
+                <!-- Alt Butonlar -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-4 pt-3 border-top">
+                    <a asp-controller="Optik" asp-action="DosyaYukle" asp-route-id="@ders?.Id" asp-route-sinavId="@sinav?.Id"
+                       class="btn btn-outline-secondary rounded-pill px-4">
+                        Geri (1. Adım)
+                    </a>
+                    <button type="submit" class="btn rounded-pill px-5 fw-semibold text-white" style="background-color: #0b2545;">
+                        Cevap Anahtarını Kaydet ve 3. Adıma Geç
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 
 <script>
-    // A/B Kitapçığı Seçimi
-    document.getElementById('kitapcikSayisi').addEventListener('change', function() {
-        var bContainer = document.getElementById('kitapcikBContainer');
-        if (this.value === '2') {
-            bContainer.classList.remove('d-none');
-        } else {
-            bContainer.classList.add('d-none');
-        }
-    });
+    const toplamSinavPuani = @toplamPuan.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    const toplamSoruSayisi = @soruSayisi;
 
-    // Manuel Giriş Tıklanınca Hızlı Giriş Kutusunu ve Soruları Aktif Etme
     function toggleManuelGiris(kitapcik) {
-        var checkbox = document.getElementById('manuelGiris' + kitapcik);
-        var sorularAlani = document.getElementById('sorularAlani' + kitapcik);
-        var optikSelect = document.getElementById('optikSec' + kitapcik);
-        var hizliGiris = document.getElementById('hizliGiris' + kitapcik);
+        const checkbox = document.getElementById('manuelGiris_' + kitapcik);
+        const sorularAlani = document.getElementById('sorularAlani_' + kitapcik);
+        const hizliGiris = document.getElementById('hizliGiris_' + kitapcik);
 
         if (checkbox.checked) {
             sorularAlani.style.opacity = '1';
             sorularAlani.style.pointerEvents = 'auto';
-            optikSelect.disabled = true;
-            hizliGiris.classList.remove('d-none'); // Hızlı girişi göster
+            hizliGiris.classList.remove('d-none');
         } else {
-            sorularAlani.style.opacity = '0.5';
+            sorularAlani.style.opacity = '0.55';
             sorularAlani.style.pointerEvents = 'none';
-            optikSelect.disabled = false;
-            hizliGiris.classList.add('d-none'); // Hızlı girişi gizle
+            hizliGiris.classList.add('d-none');
         }
     }
 
-    // Şıklara Tıklanınca Sarı Yapma
-    function sikSec(btn) {
-        var isMultiSelect = document.getElementById('cokluSik').checked;
+    function sikSec(btn, kitapcik, soruNo) {
+        const isMultiSelect = document.getElementById('cokluSik').checked;
+        const grup = btn.parentElement;
+
         if (!isMultiSelect) {
-            var siblings = btn.parentElement.querySelectorAll('.sik-btn');
-            siblings.forEach(s => {
+            grup.querySelectorAll('.sik-btn').forEach(s => {
                 s.classList.remove('btn-warning', 'text-dark', 'shadow-sm');
                 s.classList.add('btn-white', 'text-muted');
             });
         }
+
         if (btn.classList.contains('btn-warning')) {
             btn.classList.remove('btn-warning', 'text-dark', 'shadow-sm');
             btn.classList.add('btn-white', 'text-muted');
@@ -236,36 +329,131 @@
             btn.classList.remove('btn-white', 'text-muted');
             btn.classList.add('btn-warning', 'text-dark', 'shadow-sm');
         }
+
+        senkronizeHiddenInput(kitapcik, soruNo, grup);
     }
 
-    // Hızlı Metin Girişini Uygulama Algoritması
-    function hizliGirisUygula(kitapcik, metin) {
-        // Sadece A, B, C, D, E harflerine izin ver
-        metin = metin.toUpperCase().replace(/[^A-E]/g, '');
-
-        var sorularAlani = document.getElementById('sorularAlani' + kitapcik);
-        var soruSatirlari = sorularAlani.querySelectorAll('.soru-satiri');
-
-        // Önce tüm butonların seçimlerini temizle
-        var tumButonlar = sorularAlani.querySelectorAll('.sik-btn');
-        tumButonlar.forEach(btn => {
-            btn.classList.remove('btn-warning', 'text-dark', 'shadow-sm');
-            btn.classList.add('btn-white', 'text-muted');
+    function senkronizeHiddenInput(kitapcik, soruNo, grup) {
+        const seciliHarfler = [];
+        grup.querySelectorAll('.sik-btn.btn-warning').forEach(b => {
+            seciliHarfler.push(b.getAttribute('data-harf'));
         });
-
-        // Metindeki harfleri sırasıyla butonlara tıkla
-        for (var i = 0; i < metin.length; i++) {
-            if (i >= 25) break;
-            var harf = metin[i];
-            var satir = soruSatirlari[i];
-            var butonlar = satir.querySelectorAll('.sik-btn');
-
-            butonlar.forEach(btn => {
-                if (btn.innerText === harf) {
-                    btn.classList.remove('btn-white', 'text-muted');
-                    btn.classList.add('btn-warning', 'text-dark', 'shadow-sm');
-                }
-            });
+        const hiddenInput = document.getElementById('input_' + kitapcik + '_' + soruNo);
+        if (hiddenInput) {
+            hiddenInput.value = seciliHarfler.join('');
         }
     }
+
+    function hizliGirisUygula(kitapcik, metin) {
+        metin = metin.toUpperCase().replace(/[^A-E]/g, '');
+        const sorularAlani = document.getElementById('sorularAlani_' + kitapcik);
+        const soruSatirlari = sorularAlani.querySelectorAll('.soru-satiri');
+
+        soruSatirlari.forEach((satir, idx) => {
+            const soruNo = idx + 1;
+            const grup = satir.querySelector('.sik-grubu');
+            grup.querySelectorAll('.sik-btn').forEach(btn => {
+                btn.classList.remove('btn-warning', 'text-dark', 'shadow-sm');
+                btn.classList.add('btn-white', 'text-muted');
+            });
+
+            if (idx < metin.length) {
+                const harf = metin[idx];
+                grup.querySelectorAll('.sik-btn').forEach(btn => {
+                    if (btn.getAttribute('data-harf') === harf) {
+                        btn.classList.remove('btn-white', 'text-muted');
+                        btn.classList.add('btn-warning', 'text-dark', 'shadow-sm');
+                    }
+                });
+            }
+            senkronizeHiddenInput(kitapcik, soruNo, grup);
+        });
+    }
+
+    function optikSatirdanUygula(kitapcik, selectEl) {
+        const satir = selectEl.value;
+        if (!satir) return;
+        const parcalar = satir.trim().split(/\s+/);
+        const cevapMetni = parcalar[parcalar.length - 1] || '';
+        const hizliInput = document.getElementById('txtHizli_' + kitapcik);
+        if (hizliInput) hizliInput.value = cevapMetni;
+        hizliGirisUygula(kitapcik, cevapMetni);
+    }
+
+    function kitapcikKopyala(kaynak, hedef) {
+        for (let i = 1; i <= toplamSoruSayisi; i++) {
+            const kaynakVal = document.getElementById('input_' + kaynak + '_' + i)?.value || '';
+            const hedefAlan = document.getElementById('sorularAlani_' + hedef);
+            const satir = hedefAlan?.querySelector(`.soru-satiri[data-soru-no="${i}"]`);
+            if (!satir) continue;
+            const grup = satir.querySelector('.sik-grubu');
+            grup.querySelectorAll('.sik-btn').forEach(btn => {
+                const h = btn.getAttribute('data-harf');
+                if (kaynakVal.includes(h)) {
+                    btn.classList.remove('btn-white', 'text-muted');
+                    btn.classList.add('btn-warning', 'text-dark', 'shadow-sm');
+                } else {
+                    btn.classList.remove('btn-warning', 'text-dark', 'shadow-sm');
+                    btn.classList.add('btn-white', 'text-muted');
+                }
+            });
+            senkronizeHiddenInput(hedef, i, grup);
+        }
+    }
+
+    function ortakPuanlariYansit(soruNo) {
+        const puanInput = document.getElementById('puan_' + soruNo);
+        const iptalCheck = document.getElementById('iptal_' + soruNo);
+        if (!puanInput) return;
+
+        const deger = parseFloat(puanInput.value || '0').toFixed(2);
+        const iptalMi = !!(iptalCheck && iptalCheck.checked);
+
+        document.querySelectorAll(`[id^="puanGoster_"][id$="_${soruNo}"]`).forEach(el => {
+            el.textContent = deger;
+        });
+
+        document.querySelectorAll(`[id^="iptalBadge_"][id$="_${soruNo}"]`).forEach(el => {
+            el.classList.toggle('d-none', !iptalMi);
+        });
+    }
+
+    function puanlariYenidenHesapla() {
+        const dinamik = document.getElementById('dinamikPuan').checked;
+        let aktifSoruSayisi = 0;
+
+        for (let i = 1; i <= toplamSoruSayisi; i++) {
+            const iptal = document.getElementById('iptal_' + i)?.checked;
+            const puanInput = document.getElementById('puan_' + i);
+            if (!puanInput) continue;
+
+            if (iptal) {
+                puanInput.value = '0';
+                puanInput.readOnly = true;
+            } else {
+                puanInput.readOnly = false;
+                aktifSoruSayisi++;
+            }
+        }
+
+        if (dinamik && aktifSoruSayisi > 0) {
+            const birimPuan = (toplamSinavPuani / aktifSoruSayisi).toFixed(2);
+            for (let i = 1; i <= toplamSoruSayisi; i++) {
+                const iptal = document.getElementById('iptal_' + i)?.checked;
+                const puanInput = document.getElementById('puan_' + i);
+                if (puanInput && !iptal) {
+                    puanInput.value = birimPuan;
+                }
+            }
+        }
+
+        for (let i = 1; i <= toplamSoruSayisi; i++) {
+            ortakPuanlariYansit(i);
+        }
+    }
+    document.addEventListener("DOMContentLoaded", function () {
+        for (let i = 1; i <= toplamSoruSayisi; i++) {
+            ortakPuanlariYansit(i);
+        }
+    });
 </script>

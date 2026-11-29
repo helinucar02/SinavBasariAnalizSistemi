@@ -5,6 +5,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SinavBasariAnalizSistemi.Data;
 using SinavBasariAnalizSistemi.Models;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace SinavBasariAnalizSistemi.Controllers
 {
@@ -42,6 +45,81 @@ namespace SinavBasariAnalizSistemi.Controllers
             return await _context.DersEgitmenler.AnyAsync(de => de.DersId == dersId && de.KullaniciId == user.Id);
         }
 
+        private static string RakamlariTemizle(string? metin)
+        {
+            if (string.IsNullOrWhiteSpace(metin)) return string.Empty;
+            return Regex.Replace(metin.Trim(), @"\D+", "");
+        }
+
+        private static string AdNormalizeEt(string? adSoyad)
+        {
+            if (string.IsNullOrWhiteSpace(adSoyad)) return string.Empty;
+            var tr = new CultureInfo("tr-TR");
+            string temiz = Regex.Replace(adSoyad.Trim().ToLower(tr), @"\s+", " ");
+            temiz = temiz.Replace('ı', 'i').Replace('İ', 'i').Replace('ş', 's').Replace('ğ', 'g').Replace('ü', 'u').Replace('ö', 'o').Replace('ç', 'c');
+            return temiz;
+        }
+
+        private static bool OptikSatirAyristir(
+            string satir,
+            out bool cevapAnahtariSatiriMi,
+            out string ogrenciNo,
+            out string kitapcik,
+            out string cevaplar)
+        {
+            cevapAnahtariSatiriMi = false;
+            ogrenciNo = string.Empty;
+            kitapcik = "A";
+            cevaplar = string.Empty;
+
+            if (string.IsNullOrWhiteSpace(satir)) return false;
+
+            string temizSatir = Regex.Replace(satir.Trim(), @"\s+", " ");
+
+            // Satır sonundaki şık bloğunu yakala (A-E veya -)
+            var sonDiziMatch = Regex.Match(temizSatir, @"([A-Ea-e\-]+)$");
+            if (!sonDiziMatch.Success) return false;
+
+            cevaplar = sonDiziMatch.Groups[1].Value.ToUpper();
+            string solKisim = temizSatir[..sonDiziMatch.Index].Trim();
+            if (string.IsNullOrWhiteSpace(solKisim)) return false;
+
+            // 1) Cevap anahtarı satırı: başta 000000000 (veya tümü sıfır) ve kitapçık harfi
+            var anahtarMatch = Regex.Match(solKisim, @"^(0+)\s+([A-Ea-e])$");
+            if (anahtarMatch.Success)
+            {
+                cevapAnahtariSatiriMi = true;
+                ogrenciNo = anahtarMatch.Groups[1].Value;
+                kitapcik = anahtarMatch.Groups[2].Value.ToUpper();
+                return true;
+            }
+
+            // 2) Öğrenci satırı: baştaki öğrenci numarasını al (sonraki tek haneli grup/oturum kodu "1" veya "2" numaraya eklenmez)
+            var noMatch = Regex.Match(solKisim, @"^(\d{5,}|\d+)");
+            if (!noMatch.Success) return false;
+
+            ogrenciNo = RakamlariTemizle(noMatch.Groups[1].Value);
+            string kalanKisim = solKisim[noMatch.Length..].Trim();
+
+            // Varsa oturum/sınav grubu kodu (1, 2 vb.) atlanır, ad soyadın başındaki kitapçık harfi yakalanır
+            var adMatch = Regex.Match(kalanKisim, @"^(?:[1-9]\d*\s+)?([A-Za-zÇĞİÖŞÜçğıöşü])");
+            if (adMatch.Success)
+            {
+                string ilkHarf = adMatch.Groups[1].Value.ToUpper(new CultureInfo("tr-TR"));
+                kitapcik = ilkHarf switch
+                {
+                    "A" => "A",
+                    "B" => "B",
+                    "C" => "C",
+                    "D" => "D",
+                    "E" => "E",
+                    _ => "A"
+                };
+            }
+
+            return !string.IsNullOrWhiteSpace(ogrenciNo);
+        }
+
         // 1. ADIM: DOSYA YÜKLEME EKRANI (GET)
         [HttpGet]
         public async Task<IActionResult> DosyaYukle(int id, int? sinavId = null)
@@ -59,11 +137,6 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             ViewBag.Ders = ders;
             ViewBag.Sinav = mevcutSinav;
-            ViewBag.OptikFormAyarlari = await _context.OptikFormAyarlari
-                .Where(o => o.AktifMi)
-                .OrderByDescending(o => o.Versiyon)
-                .ToListAsync();
-
             return View();
         }
 
@@ -84,12 +157,6 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             var user = await _userManager.GetUserAsync(User);
 
-            int ogretimTuru = 0;
-            if (Request.Form.ContainsKey("ogretimTuru") && int.TryParse(Request.Form["ogretimTuru"], out int parsedTur))
-            {
-                ogretimTuru = parsedTur;
-            }
-
             SinavTuru sinavBileseni = SinavTuru.Vize;
             if (Request.Form.ContainsKey("sinavTuru") && Enum.TryParse<SinavTuru>(Request.Form["sinavTuru"], true, out var parsedBilesen))
             {
@@ -102,7 +169,6 @@ namespace SinavBasariAnalizSistemi.Controllers
                 sinavSekli = parsedSekil;
             }
 
-            string? baslik = Request.Form["baslik"].FirstOrDefault()?.Trim();
             int soruSayisi = int.TryParse(Request.Form["soruSayisi"], out int parsedSoruSayisi) && parsedSoruSayisi is >= 1 and <= 100
                 ? parsedSoruSayisi
                 : 25;
@@ -115,9 +181,6 @@ namespace SinavBasariAnalizSistemi.Controllers
             decimal agirlikYuzdesi = decimal.TryParse(Request.Form["agirlikYuzdesi"], out decimal parsedAgirlik) && parsedAgirlik >= 0
                 ? parsedAgirlik
                 : 40m;
-            int? optikFormAyariId = int.TryParse(Request.Form["optikFormAyariId"], out int parsedOptikId) && parsedOptikId > 0
-                ? parsedOptikId
-                : null;
 
             var optikFile = optikDosya ?? Request.Form.Files["optikDosya"];
             var sinifFile = sinifListesiDosya ?? Request.Form.Files["sinifListesiDosya"];
@@ -129,28 +192,23 @@ namespace SinavBasariAnalizSistemi.Controllers
                 return RedirectToAction(nameof(DosyaYukle), new { id, sinavId });
             }
 
-            Sinav? aktifSinav = null;
-            if (sinavId.HasValue)
-            {
-                aktifSinav = await _context.Sinavlar
-                    .Include(s => s.Sorular)
-                    .FirstOrDefaultAsync(s => s.Id == sinavId.Value && s.DersId == id);
-            }
+            Sinav? aktifSinav = sinavId.HasValue
+                ? await _context.Sinavlar.Include(s => s.Sorular).FirstOrDefaultAsync(s => s.Id == sinavId.Value && s.DersId == id)
+                : await _context.Sinavlar.Include(s => s.Sorular).FirstOrDefaultAsync(s => s.DersId == id && s.Tur == sinavBileseni);
 
             if (aktifSinav == null)
             {
                 aktifSinav = new Sinav
                 {
                     DersId = id,
-                    Baslik = string.IsNullOrWhiteSpace(baslik) ? $"{sinavBileseni} ({ders.DersKodu})" : baslik,
+                    Baslik = $"{sinavBileseni} ({ders.DersKodu})",
                     Tarih = DateTime.Now,
                     ToplamPuan = toplamPuan,
                     AgirlikYuzdesi = agirlikYuzdesi,
                     KitapcikSayisi = sinavSekli == SinavSekli.AcikUclu ? 1 : kitapcikSayisi,
                     SoruSayisi = soruSayisi,
                     Tur = sinavBileseni,
-                    Sekil = sinavSekli,
-                    OptikFormAyariId = optikFormAyariId
+                    Sekil = sinavSekli
                 };
 
                 decimal soruPuani = Math.Round(toplamPuan / soruSayisi, 2);
@@ -164,13 +222,32 @@ namespace SinavBasariAnalizSistemi.Controllers
             }
             else
             {
-                if (!string.IsNullOrWhiteSpace(baslik)) aktifSinav.Baslik = baslik;
+                aktifSinav.Baslik = $"{sinavBileseni} ({ders.DersKodu})";
+                aktifSinav.Tarih = DateTime.Now;
                 aktifSinav.ToplamPuan = toplamPuan;
                 aktifSinav.AgirlikYuzdesi = agirlikYuzdesi;
                 aktifSinav.KitapcikSayisi = sinavSekli == SinavSekli.AcikUclu ? 1 : kitapcikSayisi;
                 aktifSinav.Tur = sinavBileseni;
                 aktifSinav.Sekil = sinavSekli;
-                if (optikFormAyariId.HasValue) aktifSinav.OptikFormAyariId = optikFormAyariId;
+
+                decimal soruPuani = Math.Round(toplamPuan / soruSayisi, 2);
+                if (aktifSinav.SoruSayisi != soruSayisi || aktifSinav.Sorular.Count != soruSayisi)
+                {
+                    _context.Sorular.RemoveRange(aktifSinav.Sorular);
+                    aktifSinav.SoruSayisi = soruSayisi;
+                    for (int i = 1; i <= soruSayisi; i++)
+                    {
+                        _context.Sorular.Add(new Soru { SinavId = aktifSinav.Id, SoruNo = i, Puan = soruPuani });
+                    }
+                }
+                else
+                {
+                    foreach (var s in aktifSinav.Sorular)
+                    {
+                        s.Puan = soruPuani;
+                    }
+                }
+
                 await _context.SaveChangesAsync();
             }
 
@@ -190,7 +267,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                 }
             }
 
-            // 1. SINIF LİSTESİ (.xlsx) OKUMA VE VERİTABANINA KAYDETME
+            // 1. SINIF LİSTESİ (.xlsx) OKUMA VE VERİTABANINA KAYDETME (NÖ + İÖ Karışık Liste)
             if (sinifFile != null && sinifFile.Length > 0)
             {
                 using var stream = new MemoryStream();
@@ -218,15 +295,10 @@ namespace SinavBasariAnalizSistemi.Controllers
                         ogrenci = new Ogrenci
                         {
                             OgrenciNo = ogrenciNo,
-                            AdSoyad = adSoyad,
-                            OgretimTuru = (OgretimTuru)ogretimTuru
+                            AdSoyad = adSoyad
                         };
                         _context.Ogrenciler.Add(ogrenci);
                         await _context.SaveChangesAsync();
-                    }
-                    else
-                    {
-                        ogrenci.OgretimTuru = (OgretimTuru)ogretimTuru;
                     }
 
                     bool kayitVarMi = await _context.DersOgrenciler.AnyAsync(d => d.DersId == id && d.OgrenciId == ogrenci.Id);
@@ -238,13 +310,9 @@ namespace SinavBasariAnalizSistemi.Controllers
                 await _context.SaveChangesAsync();
             }
 
-            // 2. OPTİK DOSYASI (.txt) OKUMA VE EŞLEŞTİRME
+            // 2. OPTİK DOSYASI (.txt) OKUMA
             if (optikFile != null && optikFile.Length > 0)
             {
-                var optikAyar = optikFormAyariId.HasValue
-                    ? await _context.OptikFormAyarlari.FirstOrDefaultAsync(o => o.Id == optikFormAyariId.Value)
-                    : await _context.OptikFormAyarlari.Where(o => o.AktifMi).OrderByDescending(o => o.Versiyon).FirstOrDefaultAsync();
-
                 using var reader = new StreamReader(optikFile.OpenReadStream());
                 var sinifOgrencileri = await _context.DersOgrenciler
                     .Where(d => d.DersId == id)
@@ -256,74 +324,101 @@ namespace SinavBasariAnalizSistemi.Controllers
                     .OrderBy(s => s.SoruNo)
                     .ToListAsync();
 
-                string cevapAnahtariA = "AABCBDCAACDBADCBDACBDCABD";
+                var anahtarSatirlari = new List<string>();
 
                 while (!reader.EndOfStream)
                 {
                     var satir = await reader.ReadLineAsync();
                     if (string.IsNullOrWhiteSpace(satir)) continue;
 
-                    string ogrenciNo;
-                    string kitapcik;
-                    string cevaplar;
+                    if (!OptikSatirAyristir(satir, out bool anahtarMi, out string ogrenciNo, out string kitapcik, out string cevaplar))
+                        continue;
 
-                    if (optikAyar != null && satir.Length >= optikAyar.CevapBaslangic)
+                    if (anahtarMi)
                     {
-                        ogrenciNo = satir.Length >= optikAyar.OgrenciNoBaslangic + optikAyar.OgrenciNoUzunluk
-                            ? satir.Substring(optikAyar.OgrenciNoBaslangic, optikAyar.OgrenciNoUzunluk).Trim()
-                            : string.Empty;
-                        kitapcik = satir.Length >= optikAyar.KitapcikBaslangic + optikAyar.KitapcikUzunluk
-                            ? satir.Substring(optikAyar.KitapcikBaslangic, optikAyar.KitapcikUzunluk).Trim().ToUpper()
-                            : "A";
-                        cevaplar = satir.Substring(optikAyar.CevapBaslangic).Trim().ToUpper();
-                    }
-                    else
-                    {
-                        var parcalar = satir.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                        if (parcalar.Length < 2) continue;
-                        ogrenciNo = parcalar[0].Trim();
-                        kitapcik = parcalar.Length >= 3 ? parcalar[1].Trim().ToUpper() : "A";
-                        cevaplar = parcalar.Last().Trim().ToUpper();
+                        anahtarSatirlari.Add($"{ogrenciNo} {kitapcik} {cevaplar}");
+                        continue;
                     }
 
-                    if (string.IsNullOrWhiteSpace(ogrenciNo)) continue;
-
+                    // 1) Önce sınıf listesindeki öğrencide numara eşleşmesi ara
                     var ogrenciKaydi = sinifOgrencileri
-                        .FirstOrDefault(s => s.Ogrenci.OgrenciNo != null &&
-                                           s.Ogrenci.OgrenciNo.Trim().Replace(" ", "") == ogrenciNo.Replace(" ", ""));
+                        .FirstOrDefault(s => RakamlariTemizle(s.Ogrenci.OgrenciNo) == ogrenciNo);
 
-                    if (ogrenciKaydi != null)
+                    Ogrenci? hedefOgrenci = ogrenciKaydi?.Ogrenci;
+
+                    // 2) Numara sınıf listesinde yoksa optikteki numarayla Ogrenciler tablosunda ara veya oluştur
+                    //    (3. adımda isim/numara benzerliğiyle yakalanabilmesi için)
+                    if (hedefOgrenci == null && !string.IsNullOrWhiteSpace(ogrenciNo))
                     {
-                        int dogru = 0;
-                        int karsilastirmaUzunlugu = Math.Min(Math.Min(cevaplar.Length, cevapAnahtariA.Length), sorular.Count > 0 ? sorular.Count : cevapAnahtariA.Length);
+                        hedefOgrenci = await _context.Ogrenciler
+                            .FirstOrDefaultAsync(o => o.OgrenciNo == ogrenciNo);
 
-                        for (int i = 0; i < karsilastirmaUzunlugu; i++)
+                        if (hedefOgrenci == null)
                         {
-                            if (cevaplar[i] == ' ') continue;
-                            if (cevaplar[i] == cevapAnahtariA[i]) dogru++;
+                            // Satırdan ad soyad bilgisini çekmeye çalış
+                            string temizSatir = Regex.Replace(satir.Trim(), @"\s+", " ");
+                            var sonDiziMatch = Regex.Match(temizSatir, @"([A-Ea-e\-]+)$");
+                            string solKisim = sonDiziMatch.Success ? temizSatir[..sonDiziMatch.Index].Trim() : temizSatir;
+                            string optikAdSoyad = Regex.Replace(solKisim, @"^[\d\s]+(?:\d+\s+)?", "").Trim();
+
+                            hedefOgrenci = new Ogrenci
+                            {
+                                OgrenciNo = ogrenciNo,
+                                AdSoyad = string.IsNullOrWhiteSpace(optikAdSoyad) ? $"Optik Kaydı ({ogrenciNo})" : optikAdSoyad
+                            };
+                            _context.Ogrenciler.Add(hedefOgrenci);
+                            await _context.SaveChangesAsync();
                         }
+                    }
 
-                        int payda = sorular.Count > 0 ? sorular.Count : cevapAnahtariA.Length;
-                        decimal hamPuan = Math.Round((decimal)(dogru * ((double)aktifSinav.ToplamPuan / payda)), 2);
-
+                    if (hedefOgrenci != null)
+                    {
                         var ogrenciSinav = await _context.OgrenciSinavlar
-                            .FirstOrDefaultAsync(os => os.OgrenciId == ogrenciKaydi.OgrenciId && os.SinavId == aktifSinav.Id);
+                            .Include(os => os.OgrenciCevaplari)
+                            .FirstOrDefaultAsync(os => os.OgrenciId == hedefOgrenci.Id && os.SinavId == aktifSinav.Id);
 
                         if (ogrenciSinav == null)
                         {
                             ogrenciSinav = new OgrenciSinav
                             {
-                                OgrenciId = ogrenciKaydi.OgrenciId,
+                                OgrenciId = hedefOgrenci.Id,
                                 SinavId = aktifSinav.Id
                             };
                             _context.OgrenciSinavlar.Add(ogrenciSinav);
+                            await _context.SaveChangesAsync();
                         }
 
-                        ogrenciSinav.Kitapcik = string.IsNullOrWhiteSpace(kitapcik) ? "A" : kitapcik;
-                        ogrenciSinav.HamPuan = hamPuan;
-                        ogrenciSinav.NihaiPuan = hamPuan + ogrenciSinav.BonusPuan;
+                        ogrenciSinav.Kitapcik = kitapcik;
+
+                        for (int i = 0; i < sorular.Count; i++)
+                        {
+                            string verilenCevap = i < cevaplar.Length && cevaplar[i] != ' ' && cevaplar[i] != '-'
+                                ? cevaplar[i].ToString()
+                                : string.Empty;
+
+                            var mevcutCevap = ogrenciSinav.OgrenciCevaplari.FirstOrDefault(oc => oc.SoruId == sorular[i].Id);
+                            if (mevcutCevap == null)
+                            {
+                                _context.OgrenciCevaplar.Add(new OgrenciCevap
+                                {
+                                    OgrenciSinavId = ogrenciSinav.Id,
+                                    SoruId = sorular[i].Id,
+                                    VerilenSik = verilenCevap
+                                });
+                            }
+                            else
+                            {
+                                mevcutCevap.VerilenSik = verilenCevap;
+                            }
+                        }
                     }
                 }
+
+                if (anahtarSatirlari.Any())
+                {
+                    TempData[$"OptikAnahtarSatirlari_{aktifSinav.Id}"] = JsonSerializer.Serialize(anahtarSatirlari);
+                }
+
                 await _context.SaveChangesAsync();
             }
 
@@ -338,12 +433,51 @@ namespace SinavBasariAnalizSistemi.Controllers
                 await _context.SaveChangesAsync();
             }
 
-            return RedirectToAction("CevapAnahtari", new { id, sinavId = aktifSinav.Id });
+            return RedirectToAction(nameof(CevapAnahtari), new { id, sinavId = aktifSinav.Id });
         }
 
-        // 2. ADIM: CEVAP ANAHTARI
+        // TEST / TASLAK SINAV SİLME
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SinavSil(int id, int sinavId)
+        {
+            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+
+            var sinav = await _context.Sinavlar
+                .Include(s => s.Sorular)
+                    .ThenInclude(so => so.CevapAnahtarlari)
+                .Include(s => s.OgrenciSinavlari)
+                    .ThenInclude(os => os.OgrenciCevaplari)
+                .Include(s => s.SupheliOptikKayitlari)
+                .FirstOrDefaultAsync(s => s.Id == sinavId && s.DersId == id);
+
+            if (sinav != null)
+            {
+                foreach (var os in sinav.OgrenciSinavlari)
+                {
+                    _context.OgrenciCevaplar.RemoveRange(os.OgrenciCevaplari);
+                }
+                _context.OgrenciSinavlar.RemoveRange(sinav.OgrenciSinavlari);
+
+                foreach (var so in sinav.Sorular)
+                {
+                    _context.CevapAnahtarlari.RemoveRange(so.CevapAnahtarlari);
+                }
+                _context.Sorular.RemoveRange(sinav.Sorular);
+                _context.SupheliOptikKayitlari.RemoveRange(sinav.SupheliOptikKayitlari);
+                _context.Sinavlar.Remove(sinav);
+
+                await _context.SaveChangesAsync();
+                TempData["Basari"] = "Sınav kaydı silindi.";
+            }
+
+            return RedirectToAction("Details", "Dersler", new { id });
+        }
+
+        // 2. ADIM: CEVAP ANAHTARI (GET)
         [HttpGet]
-        public async Task<IActionResult> CevapAnahtari(int id, int? sinavId = null)
+        [ActionName("CevapAnahtari")]
+        public async Task<IActionResult> CevapAnahtariGoruntule(int id, int? sinavId = null)
         {
             if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
 
@@ -351,18 +485,228 @@ namespace SinavBasariAnalizSistemi.Controllers
             if (ders == null) return NotFound();
 
             var sinav = sinavId.HasValue
-                ? await _context.Sinavlar.Include(s => s.Sorular).FirstOrDefaultAsync(s => s.Id == sinavId.Value && s.DersId == id)
-                : await _context.Sinavlar.Include(s => s.Sorular).FirstOrDefaultAsync(s => s.DersId == id);
+                ? await _context.Sinavlar
+                    .Include(s => s.Sorular)
+                        .ThenInclude(so => so.CevapAnahtarlari)
+                    .FirstOrDefaultAsync(s => s.Id == sinavId.Value && s.DersId == id)
+                : await _context.Sinavlar
+                    .Include(s => s.Sorular)
+                        .ThenInclude(so => so.CevapAnahtarlari)
+                    .OrderByDescending(s => s.Id)
+                    .FirstOrDefaultAsync(s => s.DersId == id);
+
+            var mevcutAnahtarlar = new Dictionary<string, string>();
+            var optikSatirlar = new List<string>();
+
+            if (sinav != null)
+            {
+                foreach (var soru in sinav.Sorular)
+                {
+                    foreach (var ca in soru.CevapAnahtarlari)
+                    {
+                        mevcutAnahtarlar[$"{ca.Kitapcik}_{soru.SoruNo}"] = ca.DogruSiklar;
+                    }
+                }
+
+                string tempKey = $"OptikAnahtarSatirlari_{sinav.Id}";
+                if (TempData.Peek(tempKey) is string jsonSatirlar && !string.IsNullOrWhiteSpace(jsonSatirlar))
+                {
+                    var kayitliAnahtarSatirlari = JsonSerializer.Deserialize<List<string>>(jsonSatirlar);
+                    if (kayitliAnahtarSatirlari != null)
+                    {
+                        optikSatirlar.AddRange(kayitliAnahtarSatirlari);
+                    }
+                }
+
+                var ogrenciOptikler = await _context.OgrenciSinavlar
+                    .Where(os => os.SinavId == sinav.Id)
+                    .Include(os => os.Ogrenci)
+                    .Include(os => os.OgrenciCevaplari)
+                        .ThenInclude(oc => oc.Soru)
+                    .Take(20)
+                    .ToListAsync();
+
+                foreach (var os in ogrenciOptikler)
+                {
+                    var dizi = os.OgrenciCevaplari
+                        .OrderBy(oc => oc.Soru.SoruNo)
+                        .Select(oc => string.IsNullOrWhiteSpace(oc.VerilenSik) ? "-" : oc.VerilenSik);
+                    string cevapStr = string.Join("", dizi);
+                    if (!string.IsNullOrWhiteSpace(cevapStr))
+                    {
+                        optikSatirlar.Add($"{os.Ogrenci.OgrenciNo} {os.Kitapcik} {cevapStr}");
+                    }
+                }
+            }
 
             ViewBag.Ders = ders;
             ViewBag.Sinav = sinav;
-            return View();
+            ViewBag.MevcutAnahtarlar = mevcutAnahtarlar;
+            ViewBag.OptikSatirlar = optikSatirlar;
+            return View("CevapAnahtari");
+        }
+
+        // 2. ADIM: CEVAP ANAHTARI KAYDETME VE PUANLAMA (POST)
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        [ActionName("CevapAnahtari")]
+        public async Task<IActionResult> CevapAnahtariKaydet(int id, int? sinavId = null)
+        {
+            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+
+            var ders = await _context.Dersler.FindAsync(id);
+            if (ders == null) return NotFound();
+
+            var user = await _userManager.GetUserAsync(User);
+
+            int parsedSinavId = sinavId ?? (int.TryParse(Request.Form["sinavId"], out int sId) ? sId : 0);
+            var sinav = parsedSinavId > 0
+                ? await _context.Sinavlar
+                    .Include(s => s.Sorular)
+                        .ThenInclude(so => so.CevapAnahtarlari)
+                    .FirstOrDefaultAsync(s => s.Id == parsedSinavId && s.DersId == id)
+                : await _context.Sinavlar
+                    .Include(s => s.Sorular)
+                        .ThenInclude(so => so.CevapAnahtarlari)
+                    .OrderByDescending(s => s.Id)
+                    .FirstOrDefaultAsync(s => s.DersId == id);
+
+            if (sinav == null)
+            {
+                TempData["Hata"] = "İlgili sınav kaydı bulunamadı. Lütfen önce 1. adımda sınav oluşturun.";
+                return RedirectToAction(nameof(DosyaYukle), new { id });
+            }
+
+            int soruSayisi = sinav.SoruSayisi > 0 ? sinav.SoruSayisi : 25;
+            int kitapcikSayisi = Math.Max(1, sinav.KitapcikSayisi);
+            bool cokluSikAktif = Request.Form["CokluSik"].ToString().Contains("true", StringComparison.OrdinalIgnoreCase);
+
+            var sorularSirali = sinav.Sorular.OrderBy(s => s.SoruNo).ToList();
+            if (sorularSirali.Count != soruSayisi)
+            {
+                _context.CevapAnahtarlari.RemoveRange(sinav.Sorular.SelectMany(so => so.CevapAnahtarlari));
+                _context.Sorular.RemoveRange(sinav.Sorular);
+                sorularSirali.Clear();
+
+                decimal varsayilanPuan = Math.Round(sinav.ToplamPuan / soruSayisi, 2);
+                for (int i = 1; i <= soruSayisi; i++)
+                {
+                    var yeniSoru = new Soru
+                    {
+                        SinavId = sinav.Id,
+                        SoruNo = i,
+                        Puan = varsayilanPuan
+                    };
+                    _context.Sorular.Add(yeniSoru);
+                    sorularSirali.Add(yeniSoru);
+                }
+                await _context.SaveChangesAsync();
+            }
+
+            var anahtarSozlugu = new Dictionary<string, string>();
+
+            for (int i = 1; i <= soruSayisi; i++)
+            {
+                var soru = sorularSirali.FirstOrDefault(s => s.SoruNo == i);
+                if (soru == null) continue;
+
+                bool iptalMi = Request.Form[$"Iptal_{i}"].ToString().Contains("true", StringComparison.OrdinalIgnoreCase);
+                soru.IptalEdildiMi = iptalMi;
+                soru.CokluDogruSik = cokluSikAktif;
+
+                if (iptalMi)
+                {
+                    soru.Puan = 0m;
+                }
+                else if (decimal.TryParse(
+                    Request.Form[$"Puan_{i}"].ToString().Replace(",", "."),
+                    NumberStyles.Any,
+                    CultureInfo.InvariantCulture,
+                    out decimal girilenPuan) && girilenPuan >= 0)
+                {
+                    soru.Puan = Math.Round(girilenPuan, 2);
+                }
+
+                for (int k = 0; k < kitapcikSayisi; k++)
+                {
+                    string kitapcikHarf = ((char)('A' + k)).ToString();
+                    string rawCevap = Request.Form[$"Cevap_{kitapcikHarf}_{i}"].ToString().Trim().ToUpper();
+                    string temizCevap = new string(rawCevap.Where(c => c is >= 'A' and <= 'E').Distinct().OrderBy(c => c).ToArray());
+
+                    anahtarSozlugu[$"{kitapcikHarf}_{soru.Id}"] = temizCevap;
+
+                    var mevcutKayit = soru.CevapAnahtarlari.FirstOrDefault(ca => ca.Kitapcik == kitapcikHarf);
+                    if (mevcutKayit == null)
+                    {
+                        _context.CevapAnahtarlari.Add(new CevapAnahtari
+                        {
+                            SoruId = soru.Id,
+                            Kitapcik = kitapcikHarf,
+                            DogruSiklar = temizCevap
+                        });
+                    }
+                    else
+                    {
+                        mevcutKayit.DogruSiklar = temizCevap;
+                    }
+                }
+            }
+
+            await _context.SaveChangesAsync();
+
+            var ogrenciSinavlari = await _context.OgrenciSinavlar
+                .Where(os => os.SinavId == sinav.Id)
+                .Include(os => os.OgrenciCevaplari)
+                .ToListAsync();
+
+            foreach (var os in ogrenciSinavlari)
+            {
+                string kitapcik = string.IsNullOrWhiteSpace(os.Kitapcik) ? "A" : os.Kitapcik.Trim().ToUpper();
+                decimal toplamHamPuan = 0m;
+
+                foreach (var soru in sorularSirali)
+                {
+                    if (soru.IptalEdildiMi) continue;
+
+                    string anahtarKey = $"{kitapcik}_{soru.Id}";
+                    if (!anahtarSozlugu.TryGetValue(anahtarKey, out string? dogruSiklar) || string.IsNullOrEmpty(dogruSiklar))
+                    {
+                        anahtarSozlugu.TryGetValue($"A_{soru.Id}", out dogruSiklar);
+                    }
+
+                    var ogrenciCevap = os.OgrenciCevaplari.FirstOrDefault(oc => oc.SoruId == soru.Id);
+                    if (ogrenciCevap != null && !string.IsNullOrWhiteSpace(ogrenciCevap.VerilenSik) && !string.IsNullOrEmpty(dogruSiklar))
+                    {
+                        string verilen = ogrenciCevap.VerilenSik.Trim().ToUpper();
+                        bool dogruMu = dogruSiklar.Contains(verilen);
+                        ogrenciCevap.DogruMu = dogruMu;
+                        ogrenciCevap.AlinanPuan = dogruMu ? soru.Puan : 0m;
+                        toplamHamPuan += ogrenciCevap.AlinanPuan;
+                    }
+                }
+
+                os.HamPuan = Math.Round(toplamHamPuan, 2);
+                os.NihaiPuan = os.HamPuan + os.BonusPuan;
+            }
+
+            if (user != null)
+            {
+                _context.DenetimKayitlari.Add(new DenetimKaydi
+                {
+                    KullaniciId = user.Id,
+                    IslemTuru = "CevapAnahtariKayit",
+                    Aciklama = $"{ders.DersKodu} dersinde '{sinav.Baslik}' sınavı için {kitapcikSayisi} kitapçık cevap anahtarı kaydedildi."
+                });
+            }
+
+            await _context.SaveChangesAsync();
+            return RedirectToAction(nameof(VeriEslestirme), new { id, sinavId = sinav.Id });
         }
 
         [HttpGet]
         public IActionResult SablonIndir()
         {
-            using var workbook = new ClosedXML.Excel.XLWorkbook();
+            using var workbook = new XLWorkbook();
             var worksheet = workbook.Worksheets.Add("SinifListesi");
 
             worksheet.Cell(1, 1).Value = "Ogrenci No";
@@ -370,22 +714,14 @@ namespace SinavBasariAnalizSistemi.Controllers
             worksheet.Cell(1, 1).Style.Font.Bold = true;
             worksheet.Cell(1, 2).Style.Font.Bold = true;
 
-            worksheet.Cell(2, 1).Value = "233301003";
-            worksheet.Cell(2, 2).Value = "Helin Uçar";
-            worksheet.Cell(3, 1).Value = "233301011";
-            worksheet.Cell(3, 2).Value = "Merve Öztürk";
-            worksheet.Cell(4, 1).Value = "233301031";
-            worksheet.Cell(4, 2).Value = "Zelal Yılmaz";
-            worksheet.Cell(5, 1).Value = "233301039";
-            worksheet.Cell(5, 2).Value = "Sariye Arıcı";
+            worksheet.Cell(2, 1).Value = "240000001";
+            worksheet.Cell(2, 2).Value = "Örnek Öğrenci";
 
             worksheet.Columns().AdjustToContents();
 
             using var stream = new MemoryStream();
             workbook.SaveAs(stream);
-            var content = stream.ToArray();
-
-            return File(content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "OBS_Ornek_Sinif_Listesi.xlsx");
+            return File(stream.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "OBS_Ornek_Sinif_Listesi.xlsx");
         }
 
         // 3. ADIM: AKILLI VERİ EŞLEŞTİRME VE ANOMALİ TESPİTİ
@@ -398,6 +734,16 @@ namespace SinavBasariAnalizSistemi.Controllers
             var ders = await _context.Dersler.FindAsync(id);
             if (ders == null) return NotFound();
 
+            int? aktifSinavId = sinavId;
+            if (!aktifSinavId.HasValue)
+            {
+                aktifSinavId = await _context.Sinavlar
+                    .Where(s => s.DersId == id)
+                    .OrderByDescending(s => s.Id)
+                    .Select(s => (int?)s.Id)
+                    .FirstOrDefaultAsync();
+            }
+
             var sinifListesi = await _context.DersOgrenciler
                 .Where(d => d.DersId == id)
                 .Include(d => d.Ogrenci)
@@ -406,8 +752,10 @@ namespace SinavBasariAnalizSistemi.Controllers
             var ogrenciSinavlari = await _context.OgrenciSinavlar
                 .Include(os => os.Ogrenci)
                 .Include(os => os.Sinav)
-                .Where(os => os.Sinav.DersId == id && (!sinavId.HasValue || os.SinavId == sinavId.Value))
+                .Where(os => os.Sinav.DersId == id && (!aktifSinavId.HasValue || os.SinavId == aktifSinavId.Value))
                 .ToListAsync();
+
+            var eslesenOgrenciIdSet = new HashSet<int>(ogrenciSinavlari.Select(os => os.OgrenciId));
 
             var tamEslesenler = new List<DersOgrenci>();
             var benzerEslesenler = new List<object>();
@@ -415,21 +763,35 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             foreach (var kayit in sinifListesi)
             {
-                bool tamVarMi = ogrenciSinavlari.Any(os => os.Ogrenci.OgrenciNo.Trim() == kayit.Ogrenci.OgrenciNo.Trim());
+                string listeNo = RakamlariTemizle(kayit.Ogrenci.OgrenciNo);
+                string listeAd = AdNormalizeEt(kayit.Ogrenci.AdSoyad);
+
+                bool tamVarMi = eslesenOgrenciIdSet.Contains(kayit.OgrenciId) ||
+                    ogrenciSinavlari.Any(os => !string.IsNullOrWhiteSpace(listeNo) && RakamlariTemizle(os.Ogrenci.OgrenciNo) == listeNo);
+
                 if (tamVarMi)
                 {
                     tamEslesenler.Add(kayit);
                     continue;
                 }
 
+                // Optik dosyasında numarası farklı/boşluklu veya adı benzer okunan kayıt var mı kontrolü
                 var adBenzeriOptik = ogrenciSinavlari.FirstOrDefault(os =>
-                    os.Ogrenci.AdSoyad.Trim().ToLower() == kayit.Ogrenci.AdSoyad.Trim().ToLower()
-                );
+                {
+                    string optikAd = AdNormalizeEt(os.Ogrenci.AdSoyad);
+                    if (string.IsNullOrWhiteSpace(optikAd) || string.IsNullOrWhiteSpace(listeAd))
+                        return false;
+
+                    string optikAdHarfTemiz = optikAd.Length > 1 ? optikAd[1..].Trim() : optikAd;
+                    return optikAd == listeAd || optikAdHarfTemiz == listeAd || optikAd.Contains(listeAd);
+                });
 
                 if (adBenzeriOptik != null)
                 {
                     benzerEslesenler.Add(new
                     {
+                        OgrenciId = kayit.OgrenciId,
+                        OptikOgrenciSinavId = adBenzeriOptik.Id,
                         OgrenciNo = kayit.Ogrenci.OgrenciNo,
                         AdSoyad = kayit.Ogrenci.AdSoyad,
                         OptikBilgi = $"{adBenzeriOptik.Ogrenci.OgrenciNo} - {adBenzeriOptik.Ogrenci.AdSoyad} (Numara Farklı)"
@@ -442,7 +804,7 @@ namespace SinavBasariAnalizSistemi.Controllers
             }
 
             ViewBag.Ders = ders;
-            ViewBag.SinavId = sinavId;
+            ViewBag.SinavId = aktifSinavId;
             ViewBag.ToplamOgrenci = sinifListesi.Count;
             ViewBag.TamEslesenSayisi = tamEslesenler.Count;
             ViewBag.BenzerEslesenler = benzerEslesenler;
@@ -452,10 +814,156 @@ namespace SinavBasariAnalizSistemi.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> EslesmeOnayla(int id, int? sinavId, int hedefOgrenciId, int optikOgrenciSinavId)
+        {
+            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+
+            var optikKayit = await _context.OgrenciSinavlar
+                .Include(os => os.OgrenciCevaplari)
+                .FirstOrDefaultAsync(os => os.Id == optikOgrenciSinavId);
+
+            if (optikKayit != null)
+            {
+                var mevcutHedefKayit = await _context.OgrenciSinavlar
+                    .Include(os => os.OgrenciCevaplari)
+                    .FirstOrDefaultAsync(os => os.OgrenciId == hedefOgrenciId && os.SinavId == optikKayit.SinavId);
+
+                if (mevcutHedefKayit != null)
+                {
+                    mevcutHedefKayit.Kitapcik = optikKayit.Kitapcik;
+                    mevcutHedefKayit.HamPuan = optikKayit.HamPuan;
+                    mevcutHedefKayit.BonusPuan = optikKayit.BonusPuan;
+                    mevcutHedefKayit.NihaiPuan = optikKayit.NihaiPuan;
+
+                    _context.OgrenciCevaplar.RemoveRange(mevcutHedefKayit.OgrenciCevaplari);
+                    foreach (var oc in optikKayit.OgrenciCevaplari)
+                    {
+                        _context.OgrenciCevaplar.Add(new OgrenciCevap
+                        {
+                            OgrenciSinavId = mevcutHedefKayit.Id,
+                            SoruId = oc.SoruId,
+                            VerilenSik = oc.VerilenSik,
+                            DogruMu = oc.DogruMu,
+                            AlinanPuan = oc.AlinanPuan
+                        });
+                    }
+
+                    _context.OgrenciCevaplar.RemoveRange(optikKayit.OgrenciCevaplari);
+                    _context.OgrenciSinavlar.Remove(optikKayit);
+                }
+                else
+                {
+                    optikKayit.OgrenciId = hedefOgrenciId;
+                }
+
+                await _context.SaveChangesAsync();
+                TempData["Basari"] = "Benzer eşleşme onaylandı ve öğrenci kaydına aktarıldı.";
+            }
+
+            return RedirectToAction(nameof(VeriEslestirme), new { id, sinavId });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> GirmediIsaretle(int id, int? sinavId, int ogrenciId)
+        {
+            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+
+            int? hedefSinavId = sinavId;
+            if (!hedefSinavId.HasValue)
+            {
+                hedefSinavId = await _context.Sinavlar
+                    .Where(s => s.DersId == id)
+                    .OrderByDescending(s => s.Id)
+                    .Select(s => (int?)s.Id)
+                    .FirstOrDefaultAsync();
+            }
+
+            if (hedefSinavId.HasValue)
+            {
+                var kayit = await _context.OgrenciSinavlar
+                    .Include(os => os.OgrenciCevaplari)
+                    .FirstOrDefaultAsync(os => os.OgrenciId == ogrenciId && os.SinavId == hedefSinavId.Value);
+
+                if (kayit != null)
+                {
+                    _context.OgrenciCevaplar.RemoveRange(kayit.OgrenciCevaplari);
+                    _context.OgrenciSinavlar.Remove(kayit);
+                    await _context.SaveChangesAsync();
+                }
+            }
+
+            TempData["Basari"] = "Öğrenci sınava girmedi (GİRMEDİ) olarak işaretlendi.";
+            return RedirectToAction(nameof(VeriEslestirme), new { id, sinavId = hedefSinavId });
+        }
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> GirdiOnayla(int id, int? sinavId, int ogrenciId)
+        {
+            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+
+            int? hedefSinavId = sinavId;
+            if (!hedefSinavId.HasValue)
+            {
+                hedefSinavId = await _context.Sinavlar
+                    .Where(s => s.DersId == id)
+                    .OrderByDescending(s => s.Id)
+                    .Select(s => (int?)s.Id)
+                    .FirstOrDefaultAsync();
+            }
+
+            if (hedefSinavId.HasValue)
+            {
+                var sinav = await _context.Sinavlar
+                    .Include(s => s.Sorular)
+                    .FirstOrDefaultAsync(s => s.Id == hedefSinavId.Value && s.DersId == id);
+
+                if (sinav != null)
+                {
+                    var mevcutKayit = await _context.OgrenciSinavlar
+                        .FirstOrDefaultAsync(os => os.OgrenciId == ogrenciId && os.SinavId == sinav.Id);
+
+                    if (mevcutKayit == null)
+                    {
+                        var yeniKayit = new OgrenciSinav
+                        {
+                            OgrenciId = ogrenciId,
+                            SinavId = sinav.Id,
+                            Kitapcik = "A",
+                            HamPuan = 0m,
+                            BonusPuan = 0m,
+                            NihaiPuan = 0m
+                        };
+                        _context.OgrenciSinavlar.Add(yeniKayit);
+                        await _context.SaveChangesAsync();
+
+                        foreach (var soru in sinav.Sorular.OrderBy(s => s.SoruNo))
+                        {
+                            _context.OgrenciCevaplar.Add(new OgrenciCevap
+                            {
+                                OgrenciSinavId = yeniKayit.Id,
+                                SoruId = soru.Id,
+                                VerilenSik = string.Empty,
+                                DogruMu = false,
+                                AlinanPuan = 0m
+                            });
+                        }
+                        await _context.SaveChangesAsync();
+                    }
+                }
+            }
+
+            TempData["Basari"] = "Öğrenci sınava girdi olarak onaylandı ve listeye eklendi.";
+            return RedirectToAction(nameof(VeriEslestirme), new { id, sinavId = hedefSinavId });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> VeriEslestirmeIlerle(int id, int? sinavId = null)
         {
             if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
-            return RedirectToAction("NotDuzenleme", new { id, sinavId });
+            return RedirectToAction(nameof(NotDuzenleme), new { id, sinavId });
         }
 
         // 4. ADIM: NOT DÜZENLEME VE NİHAİ PUANLAR (GET)
@@ -486,6 +994,7 @@ namespace SinavBasariAnalizSistemi.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> NotDuzenlemeIlerle(int id, int? sinavId = null)
         {
             if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();

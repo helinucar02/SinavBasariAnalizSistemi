@@ -85,10 +85,24 @@
                                         <td>@s.Tarih.ToString("dd.MM.yyyy")</td>
                                         <td class="text-center">@s.SoruSayisi Soru / @s.ToplamPuan Puan</td>
                                         <td class="text-end pe-4">
-                                            <a asp-controller="Optik" asp-action="CevapAnahtari" asp-route-id="@Model.Id" asp-route-sinavId="@s.Id"
-                                               class="btn btn-sm btn-outline-primary rounded-pill px-3">
-                                                Sürece Git
-                                            </a>
+                                            <div class="d-inline-flex gap-1">
+                                                <a asp-controller="Optik" asp-action="CevapAnahtari" asp-route-id="@Model.Id" asp-route-sinavId="@s.Id"
+                                                   class="btn btn-sm btn-outline-primary rounded-pill px-3">
+                                                    Sürece Git
+                                                </a>
+                                                @if (islemYetkiliMi)
+                                                {
+                                                    <form asp-controller="Optik" asp-action="SinavSil" method="post" class="d-inline">
+                                                        @Html.AntiForgeryToken()
+                                                        <input type="hidden" name="id" value="@Model.Id" />
+                                                        <input type="hidden" name="sinavId" value="@s.Id" />
+                                                        <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-2"
+                                                                onclick="return confirm('Bu sınav kaydını silmek istediğine emin misin?');">
+                                                            Sil
+                                                        </button>
+                                                    </form>
+                                                }
+                                            </div>
                                         </td>
                                     </tr>
                                 }
