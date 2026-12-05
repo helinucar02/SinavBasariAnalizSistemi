@@ -1,7 +1,9 @@
-﻿@{
+﻿@using SinavBasariAnalizSistemi.Models
+@{
     ViewData["Title"] = "Yeni Sınav Girişi - 4. Adım";
-    var ders = ViewBag.Ders as SinavBasariAnalizSistemi.Models.Ders;
-    var ogrenciSinavlari = ViewBag.OgrenciSinavlari as List<SinavBasariAnalizSistemi.Models.OgrenciSinav> ?? new();
+    var ders = ViewBag.Ders as Ders;
+    int? sinavId = ViewBag.SinavId as int?;
+    var ogrenciSinavlari = ViewBag.OgrenciSinavlari as List<OgrenciSinav> ?? new();
 }
 
 <div class="container py-4">
@@ -15,6 +17,15 @@
             <i class="fa-solid fa-arrow-left me-1"></i> Sınavlara Dön
         </a>
     </div>
+
+    @if (TempData["Hata"] != null)
+    {
+        <div class="alert alert-danger py-2 px-3 small rounded-3 shadow-sm">@TempData["Hata"]</div>
+    }
+    @if (TempData["Basari"] != null)
+    {
+        <div class="alert alert-success py-2 px-3 small rounded-3 shadow-sm">@TempData["Basari"]</div>
+    }
 
     <!-- 5 Adımlı İlerleme Çubuğu -->
     <div class="d-flex justify-content-center align-items-center mb-5 position-relative">
@@ -44,11 +55,15 @@
 
     <!-- İçerik Kartı ve Tablo -->
     <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
-        <div class="d-flex justify-content-between align-items-center mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
             <h5 class="fw-bold text-dark mb-0">Not Düzenleme ve Harf Notu Dönüşümleri</h5>
             <div class="d-flex gap-2">
-                <button class="btn btn-outline-secondary btn-sm rounded-pill px-3"><i class="fa-solid fa-file-arrow-up me-1"></i> Proje Notları Yükle</button>
-                <button class="btn btn-outline-warning btn-sm rounded-pill px-3 text-dark fw-semibold"><i class="fa-solid fa-plus me-1"></i> Bonus Ekle</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#projeNotModal">
+                    <i class="fa-solid fa-file-arrow-up me-1"></i> Proje Notları Yükle
+                </button>
+                <button type="button" class="btn btn-outline-warning btn-sm rounded-pill px-3 text-dark fw-semibold" data-bs-toggle="modal" data-bs-target="#bonusModal">
+                    <i class="fa-solid fa-plus me-1"></i> Bonus Ekle
+                </button>
             </div>
         </div>
 
@@ -70,10 +85,10 @@
                         @foreach (var item in ogrenciSinavlari)
                         {
                             decimal puan = item.NihaiPuan;
+                            decimal eklemeler = item.BonusPuan + (item.ProjePuan ?? 0m);
                             string harfNotu = "FF";
                             string badgeClass = "bg-danger";
 
-                            // Transkript Harf Notu Aralıkları (Selçuk Üniversitesi Kriterleri)
                             if (puan >= 88) { harfNotu = "AA"; badgeClass = "bg-success"; }
                             else if (puan >= 80) { harfNotu = "BA"; badgeClass = "bg-success"; }
                             else if (puan >= 73) { harfNotu = "BB"; badgeClass = "bg-primary"; }
@@ -88,7 +103,7 @@
                                 <td class="fw-semibold">@item.Ogrenci?.OgrenciNo</td>
                                 <td>@item.Ogrenci?.AdSoyad</td>
                                 <td class="text-center">@item.HamPuan</td>
-                                <td class="text-center text-muted">@(item.BonusPuan > 0 ? $"+{item.BonusPuan}" : "-")</td>
+                                <td class="text-center text-muted">@(eklemeler != 0 ? (eklemeler > 0 ? $"+{eklemeler}" : eklemeler.ToString()) : "-")</td>
                                 <td class="text-center fw-bold text-dark">@item.NihaiPuan</td>
                                 <td class="text-center">
                                     <span class="badge @badgeClass px-3 py-2 rounded-pill">@harfNotu</span>
@@ -107,8 +122,9 @@
         </div>
 
         <!-- İleri Butonu -->
-        <form asp-action="NotDuzenlemeIlerle" asp-route-id="@ders?.Id" method="post" class="d-flex justify-content-between mt-4 pt-3 border-top">
-            <a href="@Url.Action("VeriEslestirme", "Optik", new { id = ders?.Id })" class="btn btn-light rounded-pill px-4 py-2 fw-bold text-secondary border">
+        <form asp-action="NotDuzenlemeIlerle" asp-route-id="@ders?.Id" asp-route-sinavId="@sinavId" method="post" class="d-flex justify-content-between mt-4 pt-3 border-top">
+            @Html.AntiForgeryToken()
+            <a href="@Url.Action("VeriEslestirme", "Optik", new { id = ders?.Id, sinavId })" class="btn btn-light rounded-pill px-4 py-2 fw-bold text-secondary border">
                 <i class="fa-solid fa-chevron-left me-1"></i> Geri
             </a>
             <button type="submit" class="btn btn-warning rounded-pill px-5 py-2 fw-bold text-dark border-0 shadow-sm" style="background-color: #ffc107;">
@@ -117,3 +133,78 @@
         </form>
     </div>
 </div>
+
+<!-- Bonus Puan Modalı -->
+<div class="modal fade" id="bonusModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <form asp-controller="Optik" asp-action="BonusEkle" asp-route-id="@ders?.Id" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="sinavId" value="@sinavId" />
+                <div class="modal-header border-0 pb-0">
+                    <h6 class="modal-title fw-bold text-dark">Öğrenci Bonus Puanı Ekle / Güncelle</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">Öğrenci Seçin</label>
+                        <select name="ogrenciSinavId" id="bonusOgrenciSelect" class="form-select" required onchange="bonusSecimDegisti()">
+                            @foreach (var item in ogrenciSinavlari)
+                            {
+                                <option value="@item.Id" data-bonus="@item.BonusPuan.ToString(System.Globalization.CultureInfo.InvariantCulture)">
+                                    @item.Ogrenci?.OgrenciNo - @item.Ogrenci?.AdSoyad (Mevcut Bonus: @item.BonusPuan)
+                                </option>
+                            }
+                        </select>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Bonus Puan</label>
+                        <input type="number" step="0.25" name="bonusPuan" id="bonusPuanInput" class="form-control" value="0" required />
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">İptal</button>
+                    <button type="submit" class="btn btn-warning rounded-pill px-4 fw-bold text-dark">Kaydet</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Proje Notları Yükle Modalı -->
+<div class="modal fade" id="projeNotModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <form asp-controller="Optik" asp-action="ProjeNotuYukle" asp-route-id="@ders?.Id" method="post" enctype="multipart/form-data">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="sinavId" value="@sinavId" />
+                <div class="modal-header border-0 pb-0">
+                    <h6 class="modal-title fw-bold text-dark">Proje Notları Excel Dosyası Yükle (.xlsx)</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted mb-3">
+                        Excel dosyasının <strong>1. sütununda Öğrenci No</strong>, <strong>2. sütununda Proje Notu</strong> yer almalıdır.
+                    </p>
+                    <input type="file" name="projeDosyasi" class="form-control" accept=".xlsx" required />
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">İptal</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-4 fw-semibold">Yükle ve Uygula</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    function bonusSecimDegisti() {
+        const sel = document.getElementById("bonusOgrenciSelect");
+        const inp = document.getElementById("bonusPuanInput");
+        if (!sel || !inp || sel.selectedIndex < 0) return;
+        const mevcut = sel.options[sel.selectedIndex].getAttribute("data-bonus") || "0";
+        inp.value = mevcut;
+    }
+
+    document.addEventListener("DOMContentLoaded", bonusSecimDegisti);
+</script>

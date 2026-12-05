@@ -1,0 +1,577 @@
+﻿@using SinavBasariAnalizSistemi.Models
+@using SinavBasariAnalizSistemi.Services
+@using System.Globalization
+@model SinavAnalizRaporVerisi
+@{
+    string sinavAdi = !string.IsNullOrWhiteSpace(Model.Sinav.Baslik)
+        ? Model.Sinav.Baslik
+        : Model.Sinav.Tur.ToString();
+
+    var trCulture = new CultureInfo("tr-TR");
+    int zayifAyirtEdicilikSayisi = Model.SoruAnalizleri.Count(s => s.AyirtEdicilik < 0.20);
+    int cokZorSoruSayisi = Model.SoruAnalizleri.Count(s => s.MaddeGucluk < 0.25);
+
+    ViewData["Title"] = $"6. Adım: Analiz & Rapor - {Model.Ders.DersKodu}";
+}
+
+<style>
+    .sba-header-bar {
+        background: linear-gradient(90deg, #0b2545 0%, #13315c 100%);
+        color: #ffffff;
+        border-bottom: 3px solid #ffc107;
+    }
+
+    .sba-stat-card {
+        border-radius: 12px;
+        border: 1px solid #e2e8f0;
+        background-color: #ffffff;
+        transition: transform 0.15s ease;
+    }
+
+    .sba-stat-navy {
+        border-top: 4px solid #0b2545;
+    }
+
+    .sba-stat-green {
+        border-top: 4px solid #198754;
+    }
+
+    .sba-stat-blue {
+        border-top: 4px solid #0d6efd;
+    }
+
+    .sba-stat-gold {
+        border-top: 4px solid #d97706;
+    }
+
+    .harf-kutu {
+        border-radius: 10px;
+        border: 1px solid #e2e8f0;
+        background-color: #f8fafc;
+    }
+
+    .harf-gecer {
+        border-top: 3px solid #198754;
+    }
+
+    .harf-kosullu {
+        border-top: 3px solid #f59e0b;
+    }
+
+    .harf-kalir {
+        border-top: 3px solid #dc3545;
+    }
+
+    .sba-nav-pills {
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 6px;
+    }
+
+        .sba-nav-pills .nav-link {
+            color: #334155;
+            font-weight: 600;
+            font-size: 0.875rem;
+            border-radius: 8px;
+            padding: 8px 16px;
+            transition: all 0.15s ease;
+        }
+
+            .sba-nav-pills .nav-link:hover {
+                background-color: #f1f5f9;
+                color: #0b2545;
+            }
+
+            .sba-nav-pills .nav-link.active {
+                background-color: #0b2545;
+                color: #ffffff;
+                box-shadow: 0 2px 6px rgba(11, 37, 69, 0.2);
+            }
+
+                .sba-nav-pills .nav-link.active .badge {
+                    background-color: #ffc107 !important;
+                    color: #0b2545 !important;
+                }
+
+    @@media print {
+        .no-print, nav, header, footer {
+            display: none !important;
+        }
+
+        .card {
+            box-shadow: none !important;
+            border: 1px solid #ddd !important;
+        }
+
+        .rapor-bolumu {
+            display: block !important;
+        }
+
+        .soru-satiri, .ogrenci-satiri {
+            display: table-row !important;
+        }
+    }
+</style>
+
+<div class="container py-4">
+    <!-- Üst Aksiyon Çubuğu -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2 no-print">
+        <div class="small text-muted">
+            <span>Sınav Süreci</span>
+            <span class="mx-1">/</span>
+            <span class="fw-semibold text-dark">@Model.Ders.DersKodu - @Model.Ders.DersAdi</span>
+            <span class="mx-1">/</span>
+            <span class="text-primary fw-semibold">6. Adım: Analiz &amp; Rapor</span>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a asp-action="OgrenmeCiktilari" asp-route-id="@Model.Ders.Id" asp-route-sinavId="@Model.Sinav.Id"
+               class="btn btn-sm btn-outline-secondary rounded-pill px-3">
+                &larr; 5. Adıma Dön
+            </a>
+            <a asp-action="SinifListesiExcelIndir" asp-route-id="@Model.Ders.Id" asp-route-sinavId="@Model.Sinav.Id"
+               class="btn btn-sm btn-success rounded-pill px-3 fw-semibold">
+                OBS / Excel İndir
+            </a>
+            <button type="button" onclick="window.print()" class="btn btn-sm btn-dark rounded-pill px-3">
+                Yazdır / PDF Al
+            </button>
+            <a asp-controller="Dersler" asp-action="Details" asp-route-id="@Model.Ders.Id"
+               class="btn btn-sm btn-primary rounded-pill px-3">
+                Ders Detayı
+            </a>
+        </div>
+    </div>
+
+    <!-- Kurumsal Rapor Üst Bilgisi -->
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white mb-4">
+        <div class="sba-header-bar py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h5 class="mb-0 fw-bold">@Model.Ders.DersKodu &mdash; @Model.Ders.DersAdi (@sinavAdi)</h5>
+                <small class="text-white-50">Sınav Başarısı Analiz ve Değerlendirme Raporu</small>
+            </div>
+            <span class="badge bg-warning text-dark fw-semibold px-3 py-2 rounded-pill">
+                Rapor Tarihi: @Model.RaporTarihi.ToString("dd.MM.yyyy HH:mm")
+            </span>
+        </div>
+        <div class="card-body py-3 px-4 bg-light border-bottom small">
+            <div class="row g-2">
+                <div class="col-md-3"><strong>Akademik Yıl / Dönem:</strong> @Model.Ders.AkademikYil &bull; @Model.Ders.Donem</div>
+                <div class="col-md-3"><strong>Bölüm:</strong> @Model.BolumAdi</div>
+                <div class="col-md-3"><strong>Öğretim Elemanı:</strong> @Model.SorumluOgretimElemani</div>
+                <div class="col-md-3"><strong>Sınav Türü:</strong> @Model.Sinav.Sekil (@Model.Sinav.Tur)</div>
+            </div>
+        </div>
+    </div>
+
+    @if (Model.EslesmeyenSoruSayisi > 0)
+    {
+        <div class="alert alert-warning small rounded-3">
+            <strong>Yönerge Uyarısı:</strong> Henüz öğrenme çıktısı eşleştirilmemiş <strong>@Model.EslesmeyenSoruSayisi</strong> soru bulunuyor. Tam ÖÇ raporu için 5. adımdan tüm soruları eşleştirmeniz önerilir.
+        </div>
+    }
+
+    <!-- Bölüm Geçiş Sekmeleri (Pills) -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2 no-print">
+        <ul class="nav nav-pills sba-nav-pills shadow-sm" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link active bolum-sekme-btn" onclick="bolumSec('tumu', this)">
+                    Tümü
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link bolum-sekme-btn" onclick="bolumSec('oc-bolumu', this)">
+                    ÖÇ Performansı <span class="badge bg-secondary-subtle text-dark ms-1">@Model.CiktiOzetleri.Count</span>
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link bolum-sekme-btn" onclick="bolumSec('soru-bolumu', this)">
+                    Soru Analizi <span class="badge bg-secondary-subtle text-dark ms-1">@Model.SoruAnalizleri.Count</span>
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link bolum-sekme-btn" onclick="bolumSec('ogrenci-bolumu', this)">
+                    Öğrenci Listesi <span class="badge bg-secondary-subtle text-dark ms-1">@Model.OgrenciSinavlar.Count</span>
+                </button>
+            </li>
+        </ul>
+    </div>
+
+    <!-- 1. Sınıf Geneli İstatistikler (Her zaman üstte özet olarak görünür) -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="sba-stat-card sba-stat-navy p-3 h-100 shadow-sm">
+                <div class="text-muted small">Sınıf Ortalaması / Medyan</div>
+                <div class="fs-4 fw-bold text-dark">@Model.SinifOrtalamasi.ToString("0.00", trCulture) <span class="fs-6 text-muted">/ @Model.Medyan.ToString("0.00", trCulture)</span></div>
+                <div class="small text-muted">Std. Sapma: <strong>@Model.StandartSapma.ToString("0.00", trCulture)</strong></div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="sba-stat-card sba-stat-green p-3 h-100 shadow-sm">
+                <div class="text-muted small">En Düşük / En Yüksek Puan</div>
+                <div class="fs-4 fw-bold text-dark">@Model.EnDusukPuan.ToString("0.##", trCulture) &ndash; @Model.EnYuksekPuan.ToString("0.##", trCulture)</div>
+                <div class="small text-muted">Geçme Oranı (&ge;50): <strong class="text-success">%@Model.GecmeOrani.ToString("0.0", trCulture)</strong></div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="sba-stat-card sba-stat-blue p-3 h-100 shadow-sm">
+                <div class="text-muted small">Katılım Durumu</div>
+                <div class="fs-4 fw-bold text-dark">@Model.OgrenciSinavlar.Count / @Model.KayitliOgrenciSayisi</div>
+                <div class="small text-muted">Katılım Oranı: <strong class="text-primary">%@Model.KatilimOrani.ToString("0.0", trCulture)</strong></div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="sba-stat-card sba-stat-gold p-3 h-100 shadow-sm">
+                <div class="text-muted small">Eşik Üstü ÖÇ / AI Eşleşme</div>
+                <div class="fs-4 fw-bold text-dark">@Model.CiktiOzetleri.Count(c => c.EsigiGectiMi) / @Model.CiktiOzetleri.Count</div>
+                <div class="small text-muted">AI Onaylı: <strong>@Model.AiOnayliSayisi</strong> &bull; Elle: <strong>@Model.ElleEslesenSayisi</strong></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Harf Notu Dağılımı -->
+    <div class="card border-0 shadow-sm rounded-4 mb-4 bg-white">
+        <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="fw-bold text-dark">Harf Notu Dağılımı</span>
+            <span class="small text-muted">
+                <span class="text-success fw-semibold">&bull; Geçer (AA–CC)</span> &nbsp;
+                <span class="text-warning fw-semibold">&bull; Koşullu (DC)</span> &nbsp;
+                <span class="text-danger fw-semibold">&bull; Kalır (DD–FF)</span>
+            </span>
+        </div>
+        <div class="card-body px-4 py-3">
+            @{
+                int toplamGiren = Math.Max(1, Model.OgrenciSinavlar.Count);
+            }
+            <div class="row g-2 text-center">
+                @foreach (var kv in Model.HarfNotuDagilimi)
+                {
+                    string sinifStil = kv.Key is "AA" or "BA" or "BB" or "CB" or "CC" ? "harf-gecer"
+                    : kv.Key == "DC" ? "harf-kosullu"
+                    : "harf-kalir";
+                    string barRenk = kv.Key is "AA" or "BA" or "BB" or "CB" or "CC" ? "bg-success"
+                    : kv.Key == "DC" ? "bg-warning"
+                    : "bg-danger";
+                    double yuzde = Math.Round((double)kv.Value / toplamGiren * 100.0, 0);
+
+                    <div class="col">
+                        <div class="harf-kutu @sinifStil py-2 px-2">
+                            <div class="fw-bold text-dark">@kv.Key</div>
+                            <div class="fs-5 fw-bold text-dark">@kv.Value</div>
+                            <div class="progress my-1" style="height: 4px;">
+                                <div class="progress-bar @barRenk" style="width: @yuzde%;"></div>
+                            </div>
+                            <div class="small text-muted">%@yuzde</div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. Öğrenme Çıktısı (ÖÇ) Performans & Eşik Raporu -->
+    <div id="oc-bolumu" class="rapor-bolumu card border-0 shadow-sm rounded-4 mb-4 bg-white">
+        <div class="card-header bg-white py-3 px-4 d-flex justify-content-between align-items-center">
+            <h6 class="mb-0 fw-bold text-dark">Öğrenme Çıktısı (ÖÇ) Performans &amp; Eşik Raporu</h6>
+            <span class="badge bg-light text-dark border">Başarı Eşiği: %@Model.BasariEsigi.ToString("0")</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width: 85px;" class="ps-4">Kod</th>
+                        <th>Öğrenme Çıktısı Açıklaması</th>
+                        <th class="text-center" style="width: 95px;">Soru Sayısı</th>
+                        <th class="text-center" style="width: 100px;">Toplam Puan</th>
+                        <th class="text-center" style="width: 105px;">İlişkili Öğr.</th>
+                        <th style="width: 210px;">Başarı Oranı</th>
+                        <th class="text-center pe-4" style="width: 165px;">Durum</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.CiktiOzetleri)
+                    {
+                        <tr>
+                            <td class="fw-bold ps-4 text-primary">@item.Cikti.Kod</td>
+                            <td>@item.Cikti.Aciklama</td>
+                            <td class="text-center">@item.SoruSayisi</td>
+                            <td class="text-center">@item.ToplamPuan.ToString("0.##", trCulture)</td>
+                            <td class="text-center">@item.IliskiliOgrenciSayisi</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="progress flex-grow-1" style="height: 8px;">
+                                        <div class="progress-bar @(item.EsigiGectiMi ? "bg-success" : "bg-danger")"
+                                             style="width: @item.BasariOrani.ToString(CultureInfo.InvariantCulture)%;"></div>
+                                    </div>
+                                    <span class="fw-semibold">%@item.BasariOrani.ToString("0.0", trCulture)</span>
+                                </div>
+                            </td>
+                            <td class="text-center pe-4">
+                                @if (item.SoruSayisi == 0)
+                                {
+                                    <span class="badge bg-secondary">Ölçülmedi / Yetersiz veri</span>
+                                }
+                                else if (item.EsigiGectiMi)
+                                {
+                                    <span class="badge bg-success">Eşik Karşılandı</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-danger">Eşiğin Altında</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- 3. Soru Bazlı Madde & Şık Tercih Analizi -->
+    <div id="soru-bolumu" class="rapor-bolumu card border-0 shadow-sm rounded-4 mb-4 bg-white">
+        <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h6 class="mb-0 fw-bold text-dark">Soru Bazlı Madde Analizi &amp; Şık Dağılımı</h6>
+                <small class="text-muted">p: Madde Güçlüğü (0.00–1.00) &bull; r: Ayırt Edicilik (-1.00–+1.00)</small>
+            </div>
+            <div class="btn-group btn-group-sm no-print" role="group" aria-label="Soru Filtresi">
+                <button type="button" class="btn btn-dark active soru-filtre-btn" data-filtre="hepsi" onclick="soruFiltrele('hepsi', this)">
+                    Tüm Sorular (@Model.SoruAnalizleri.Count)
+                </button>
+                <button type="button" class="btn btn-outline-warning text-dark soru-filtre-btn" data-filtre="zayif-r" onclick="soruFiltrele('zayif-r', this)">
+                    Zayıf r &lt; 0.20 (@zayifAyirtEdicilikSayisi)
+                </button>
+                <button type="button" class="btn btn-outline-danger soru-filtre-btn" data-filtre="zor-p" onclick="soruFiltrele('zor-p', this)">
+                    Çok Zor p &lt; 0.25 (@cokZorSoruSayisi)
+                </button>
+            </div>
+        </div>
+
+        <!-- Kullanıcı İçin Kısa p ve r Değerlendirme Rehberi -->
+        <div class="px-4 py-2 bg-light border-bottom small text-muted">
+            <div class="row g-2">
+                <div class="col-md-6">
+                    <strong class="text-dark">Madde Güçlüğü (p):</strong> Doğru yanıtlayan öğrenci oranıdır.
+                    <span class="text-dark">0.40–0.60</span> ideal orta güçlük;
+                    <span class="text-danger">0.20 altı</span> çok zor,
+                    <span class="text-primary">0.80 üstü</span> çok kolay sorudur.
+                </div>
+                <div class="col-md-6">
+                    <strong class="text-dark">Ayırt Edicilik (r):</strong> Üst %27 ile alt %27 grubun farkıdır.
+                    <span class="text-success">&ge; 0.40</span> çok iyi,
+                    <span class="text-dark">0.20–0.39</span> orta,
+                    <span class="text-danger">&le; 0.19</span> zayıf/gözden geçirilmeli sorudur.
+                </div>
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width: 95px;" class="text-center">Soru</th>
+                        <th>Soru Metni ve ÖÇ Eşleşmesi</th>
+                        <th class="text-center" style="width: 170px;">Doğru / Yanlış / Boş</th>
+                        <th class="text-center" style="width: 225px;">Şık Tercihleri (A–E)</th>
+                        <th class="text-center" style="width: 155px;">Güçlük (p) / Ayırt. (r)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var sItem in Model.SoruAnalizleri)
+                    {
+                        bool zayifR = sItem.AyirtEdicilik < 0.20;
+                        bool zorP = sItem.MaddeGucluk < 0.25;
+                        string basariBarRenk = sItem.BasariOrani >= 50 ? "bg-success"
+                        : sItem.BasariOrani >= 25 ? "bg-warning"
+                        : "bg-danger";
+
+                        <tr class="soru-satiri" data-zayif-r="@(zayifR ? "1" : "0")" data-zor-p="@(zorP ? "1" : "0")">
+                            <td class="fw-bold text-center">
+                                <span class="badge bg-dark">Soru @sItem.Soru.SoruNo</span>
+                                <div class="text-muted fw-normal mt-1">@sItem.Soru.Puan.ToString("0.##", trCulture) p</div>
+                            </td>
+                            <td>
+                                <div class="text-dark">@sItem.Soru.Metin</div>
+                                <div class="mt-1">
+                                    @if (sItem.OgrenmeCiktisi != null)
+                                    {
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">@sItem.OgrenmeCiktisi.Kod</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-danger">ÖÇ Eşleşmemiş</span>
+                                    }
+
+                                    @if (sItem.Eslesme != null)
+                                    {
+                                        <span class="badge @(sItem.Eslesme.EslesmeKaynagi == EslesmeKaynagi.YapayZeka ? "bg-info-subtle text-info-emphasis border border-info-subtle" : "bg-secondary-subtle text-secondary-emphasis border") ms-1">
+                                            @(sItem.Eslesme.EslesmeKaynagi == EslesmeKaynagi.YapayZeka ? "Yapay Zekâ" : "Elle")
+                                        </span>
+                                    }
+                                </div>
+                            </td>
+                            <td class="text-center">
+                                <span class="text-success fw-semibold">@sItem.DogruSayisi D</span> /
+                                <span class="text-danger fw-semibold">@sItem.YanlisSayisi Y</span> /
+                                <span class="text-muted">@sItem.BosSayisi B</span>
+                                <div class="fw-bold mt-1">Başarı: %@sItem.BasariOrani.ToString("0.0", trCulture)</div>
+                                <div class="progress mx-auto mt-1" style="height: 5px; max-width: 110px;">
+                                    <div class="progress-bar @basariBarRenk" style="width: @sItem.BasariOrani.ToString(CultureInfo.InvariantCulture)%;"></div>
+                                </div>
+                            </td>
+                            <td class="text-center">
+                                @foreach (var sik in sItem.SikDagilimi)
+                                {
+                                    <span class="badge bg-light text-dark border me-1">@sik.Key:@sik.Value</span>
+                                }
+                            </td>
+                            <td class="text-center">
+                                <div><strong>p:</strong> @sItem.MaddeGucluk.ToString("0.00", trCulture)</div>
+                                <div><strong>r:</strong> @sItem.AyirtEdicilik.ToString("0.00", trCulture)</div>
+                                @if (zayifR)
+                                {
+                                    <span class="badge bg-warning text-dark mt-1">Ayırt edicilik düşük</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- 4. Öğrenci Bazlı Sonuçlar ve Örnek Kâğıtlar -->
+    <div id="ogrenci-bolumu" class="rapor-bolumu card border-0 shadow-sm rounded-4 bg-white">
+        <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h6 class="mb-0 fw-bold text-dark">Öğrenci Sınav Sonuçları &amp; Temsili Örnek Kâğıtlar (@Model.OgrenciSinavlar.Count Öğrenci)</h6>
+            <div class="d-flex flex-wrap align-items-center gap-3 no-print">
+                <input type="text" id="ogrenciAramaInput" class="form-control form-control-sm" style="width: 220px;"
+                       placeholder="Öğrenci no veya ad ara..." oninput="ogrenciAra()" />
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="kimlikGizleToggle" onchange="kimlikDurumunuGuncelle()">
+                    <label class="form-check-label small" for="kimlikGizleToggle">Kimlikleri gizle</label>
+                </div>
+            </div>
+        </div>
+
+        @if (Model.OrnekKagitlar.Any())
+        {
+            <div class="card-body border-bottom bg-light py-3 px-4">
+                <div class="row g-3 small">
+                    @foreach (var ornek in Model.OrnekKagitlar)
+                    {
+                        string ornekBorder = ornek.Kategori.Contains("Yüksek") ? "border-success"
+                        : ornek.Kategori.Contains("Orta") ? "border-primary"
+                        : "border-danger";
+                        string ornekText = ornek.Kategori.Contains("Yüksek") ? "text-success"
+                        : ornek.Kategori.Contains("Orta") ? "text-primary"
+                        : "text-danger";
+
+                        <div class="col-md-4">
+                            <div class="border-start border-4 @ornekBorder rounded-3 p-3 bg-white shadow-sm h-100">
+                                <div class="fw-bold @ornekText mb-1">@ornek.Kategori</div>
+                                <div class="kimlik-alani fw-semibold text-dark">@ornek.OgrenciNo &mdash; @ornek.AdSoyad</div>
+                                <div class="text-muted mt-1">
+                                    Doğru: <strong>@ornek.DogruSayisi / @ornek.ToplamSoru</strong> &bull;
+                                    Puan: <strong>@ornek.NihaiPuan.ToString("0.00", trCulture)</strong> (@ornek.HarfNotu)
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-4">Numara</th>
+                        <th>Ad Soyad</th>
+                        <th class="text-center">Doğru</th>
+                        <th class="text-end">Ham Puan</th>
+                        <th class="text-end">Nihai Puan</th>
+                        <th class="text-center pe-4">Harf Notu</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var os in Model.OgrenciSinavlar)
+                    {
+                        int dogru = Model.OgrenciDogruSayilari.GetValueOrDefault(os.Id, 0);
+                        string harf = Model.OgrenciHarfNotlari.GetValueOrDefault(os.Id, "-");
+                        string harfRozet = harf is "AA" or "BA" or "BB" ? "bg-success"
+                        : harf is "CB" or "CC" ? "bg-primary"
+                        : harf == "DC" ? "bg-warning text-dark"
+                        : "bg-danger";
+
+                        <tr class="ogrenci-satiri">
+                            <td class="ps-4 kimlik-no fw-semibold text-dark">@os.Ogrenci?.OgrenciNo</td>
+                            <td class="kimlik-ad">@os.Ogrenci?.AdSoyad</td>
+                            <td class="text-center">@dogru / @Model.SoruAnalizleri.Count</td>
+                            <td class="text-end">@os.HamPuan.ToString("0.00", trCulture)</td>
+                            <td class="text-end fw-semibold">@os.NihaiPuan.ToString("0.00", trCulture)</td>
+                            <td class="text-center pe-4"><span class="badge @harfRozet px-2">@harf</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        function bolumSec(hedefId, btn) {
+            document.querySelectorAll(".bolum-sekme-btn").forEach(b => b.classList.remove("active"));
+            btn.classList.add("active");
+
+            document.querySelectorAll(".rapor-bolumu").forEach(sec => {
+                sec.style.display = (hedefId === "tumu" || sec.id === hedefId) ? "" : "none";
+            });
+        }
+
+        function kimlikDurumunuGuncelle() {
+            const gizle = document.getElementById("kimlikGizleToggle").checked;
+
+            document.querySelectorAll(".kimlik-no").forEach((el, idx) => {
+                if (!el.dataset.orijinal) el.dataset.orijinal = el.textContent;
+                el.textContent = gizle ? "Öğrenci #" + (idx + 1) : el.dataset.orijinal;
+            });
+
+            document.querySelectorAll(".kimlik-ad").forEach((el) => {
+                if (!el.dataset.orijinal) el.dataset.orijinal = el.textContent;
+                el.textContent = gizle ? "*** (Gizli)" : el.dataset.orijinal;
+            });
+
+            document.querySelectorAll(".kimlik-alani").forEach((el, idx) => {
+                if (!el.dataset.orijinal) el.dataset.orijinal = el.textContent;
+                el.textContent = gizle ? "Temsili Kâğıt #" + (idx + 1) + " (Kimlik Gizli)" : el.dataset.orijinal;
+            });
+        }
+
+        function soruFiltrele(tip, btn) {
+            document.querySelectorAll(".soru-filtre-btn").forEach(b => {
+                b.classList.remove("active", "btn-dark");
+            });
+            btn.classList.add("active");
+
+            document.querySelectorAll(".soru-satiri").forEach(row => {
+                if (tip === "hepsi") {
+                    row.style.display = "";
+                } else if (tip === "zayif-r") {
+                    row.style.display = row.dataset.zayifR === "1" ? "" : "none";
+                } else if (tip === "zor-p") {
+                    row.style.display = row.dataset.zorP === "1" ? "" : "none";
+                }
+            });
+        }
+
+        function ogrenciAra() {
+            const q = document.getElementById("ogrenciAramaInput").value.toLowerCase().trim();
+            document.querySelectorAll(".ogrenci-satiri").forEach(row => {
+                const metin = row.textContent.toLowerCase();
+                row.style.display = metin.includes(q) ? "" : "none";
+            });
+        }
+    </script>
+}

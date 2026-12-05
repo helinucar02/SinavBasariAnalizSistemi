@@ -7,6 +7,7 @@
     bool yardimciYonetebilirMi = ViewBag.YardimciYonetebilirMi == true;
     int ogrenciSayisi = ViewBag.OgrenciSayisi != null ? (int)ViewBag.OgrenciSayisi : 0;
     var sinavlar = ViewBag.Sinavlar as List<Sinav> ?? new List<Sinav>();
+    var sinavHedefAdimlari = ViewBag.SinavHedefAdimlari as Dictionary<int, string> ?? new Dictionary<int, string>();
     var egitmenAtamalari = ViewBag.EgitmenAtamalari as List<DersEgitmen> ?? new List<DersEgitmen>();
     var adayYardimcilar = ViewBag.AdayYardimcilar as List<ApplicationUser> ?? new List<ApplicationUser>();
 }
@@ -45,6 +46,10 @@
                     <a asp-action="SinifListesiYukle" asp-route-id="@Model.Id"
                        class="btn btn-outline-secondary btn-sm px-3 rounded-pill">
                         <i class="fa-solid fa-file-excel me-1"></i> Sınıf Listesi Yükle
+                    </a>
+                    <a asp-action="DonemSonu" asp-route-id="@Model.Id"
+                       class="btn btn-warning btn-sm px-3 rounded-pill fw-semibold text-dark">
+                        <i class="fa-solid fa-graduation-cap me-1"></i> Dönem Sonu Değerlendirme
                     </a>
                 }
                 <a asp-action="Index" class="btn btn-outline-dark btn-sm px-3 rounded-pill">
@@ -86,7 +91,7 @@
                                         <td class="text-center">@s.SoruSayisi Soru / @s.ToplamPuan Puan</td>
                                         <td class="text-end pe-4">
                                             <div class="d-inline-flex gap-1">
-                                                <a asp-controller="Optik" asp-action="CevapAnahtari" asp-route-id="@Model.Id" asp-route-sinavId="@s.Id"
+                                                <a asp-controller="Optik" asp-action="@(sinavHedefAdimlari.GetValueOrDefault(s.Id, "CevapAnahtari"))" asp-route-id="@Model.Id" asp-route-sinavId="@s.Id"
                                                    class="btn btn-sm btn-outline-primary rounded-pill px-3">
                                                     Sürece Git
                                                 </a>

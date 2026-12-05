@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.EntityFrameworkCore;
 using SinavBasariAnalizSistemi.Data;
 using SinavBasariAnalizSistemi.Models;
+using SinavBasariAnalizSistemi.Services;
 
 namespace SinavBasariAnalizSistemi
 {
@@ -23,6 +24,9 @@ namespace SinavBasariAnalizSistemi
             builder.Services.AddDbContext<AppDbContext>(options =>
                 options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+            builder.Services.AddHttpClient<IYapayZekaEslesmeServisi, YapayZekaEslesmeServisi>();
+            builder.Services.AddScoped<SinavAnalizRaporServisi>();
+            builder.Services.AddScoped<DonemSonuDegerlendirmeServisi>();
             builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
                 .AddEntityFrameworkStores<AppDbContext>()
                 .AddDefaultTokenProviders();

@@ -1,0 +1,261 @@
+﻿@using SinavBasariAnalizSistemi.Models
+@using SinavBasariAnalizSistemi.Services
+@using System.Globalization
+@model DonemSonuRaporVerisi
+@{
+    var trCulture = new CultureInfo("tr-TR");
+    bool islemYetkiliMi = ViewBag.IslemYetkiliMi == true;
+    ViewData["Title"] = $"Dönem Sonu Değerlendirme - {Model.Ders.DersKodu}";
+}
+
+<style>
+    .sba-header-bar {
+        background: linear-gradient(90deg, #0b2545 0%, #13315c 100%);
+        color: #ffffff;
+        border-bottom: 3px solid #ffc107;
+    }
+
+    @@media print {
+        .no-print, nav, header, footer {
+            display: none !important;
+        }
+    }
+</style>
+
+<div class="container py-4">
+    @if (TempData["Basari"] != null)
+    {
+        <div class="alert alert-success py-2 small">@TempData["Basari"]</div>
+    }
+    @if (TempData["Hata"] != null)
+    {
+        <div class="alert alert-danger py-2 small">@TempData["Hata"]</div>
+    }
+
+    <!-- Üst Aksiyon Çubuğu -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2 no-print">
+        <div class="small text-muted">
+            <a asp-action="Details" asp-route-id="@Model.Ders.Id" class="text-decoration-none">@Model.Ders.DersKodu</a>
+            <span class="mx-1">/</span>
+            <span class="fw-semibold text-dark">Dönem Sonu Birleşik Değerlendirme</span>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a asp-action="DonemSonuExcelIndir" asp-route-id="@Model.Ders.Id"
+               class="btn btn-sm btn-success rounded-pill px-3 fw-semibold">
+                Dönem Sonu OBS Excel İndir
+            </a>
+            <button type="button" onclick="window.print()" class="btn btn-sm btn-dark rounded-pill px-3">
+                Yazdır / PDF Al
+            </button>
+            <a asp-action="Details" asp-route-id="@Model.Ders.Id" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
+                &larr; Ders Detayına Dön
+            </a>
+        </div>
+    </div>
+
+    <!-- Kurumsal Üst Kart -->
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white mb-4">
+        <div class="sba-header-bar py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h5 class="mb-0 fw-bold">@Model.Ders.DersKodu &mdash; @Model.Ders.DersAdi</h5>
+                <small class="text-white-50">Dönem Sonu Birleşik Not &amp; Öğrenme Çıktısı Değerlendirme Raporu (@Model.Ders.AkademikYil &bull; @Model.Ders.Donem)</small>
+            </div>
+            <span class="badge bg-warning text-dark fw-semibold px-3 py-2 rounded-pill">
+                Kural: %@Model.Kural.VizeAgirlik.ToString("0") Vize + %@Model.Kural.FinalAgirlik.ToString("0") Final
+            </span>
+        </div>
+
+        <!-- Sınav Ağırlığı ve Bütünleme Kuralı Paneli -->
+        <div class="card-body p-4 bg-light border-bottom no-print">
+            <form asp-action="DonemSonuHesapla" method="post" class="row g-3 align-items-end">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="dersId" value="@Model.Ders.Id" />
+
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-dark">Vize / Ara Sınav Ağırlığı (%)</label>
+                    <input type="number" step="1" min="0" max="100" name="vizeAgirlik"
+                           value="@Model.Kural.VizeAgirlik.ToString("0", CultureInfo.InvariantCulture)"
+                           class="form-control form-control-sm" @(islemYetkiliMi ? "" : "disabled") />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small fw-bold text-dark">Final / Bütünleme Ağırlığı (%)</label>
+                    <input type="number" step="1" min="0" max="100" name="finalAgirlik"
+                           value="@Model.Kural.FinalAgirlik.ToString("0", CultureInfo.InvariantCulture)"
+                           class="form-control form-control-sm" @(islemYetkiliMi ? "" : "disabled") />
+                </div>
+                <div class="col-md-4">
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="butunlemeSwitch"
+                               name="butunlemeFinaleYerGecer" value="true"
+                        @(Model.Kural.ButunlemeFinaleYerGecer ? "checked" : "")
+                        @(islemYetkiliMi ? "" : "disabled") />
+                        <label class="form-check-label small fw-semibold text-dark" for="butunlemeSwitch">
+                            Bütünleme sınavı Final yerine geçsin
+                        </label>
+                    </div>
+                </div>
+                @if (islemYetkiliMi)
+                {
+                    <div class="col-md-2 text-end">
+                        <button type="submit" class="btn btn-sm btn-primary w-100 rounded-pill fw-semibold">
+                            Yeniden Hesapla
+                        </button>
+                    </div>
+                }
+            </form>
+        </div>
+    </div>
+
+    <!-- Dönem Sonu Özet İstatistikler -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm rounded-3 p-3 h-100" style="border-top: 4px solid #0b2545 !important;">
+                <div class="text-muted small">Dönem Sonu Ortalaması</div>
+                <div class="fs-4 fw-bold text-dark">@Model.SinifOrtalamasi.ToString("0.00", trCulture)</div>
+                <div class="small text-muted">Medyan: <strong>@Model.Medyan.ToString("0.00", trCulture)</strong> &bull; SS: <strong>@Model.StandartSapma.ToString("0.00", trCulture)</strong></div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm rounded-3 p-3 h-100" style="border-top: 4px solid #198754 !important;">
+                <div class="text-muted small">Dönem Geçme Oranı</div>
+                <div class="fs-4 fw-bold text-success">%@Model.GecmeOrani.ToString("0.0", trCulture)</div>
+                <div class="small text-muted">Geçen: <strong>@Model.OgrenciSonuclari.Count(x => x.GectiMi)</strong> / @Model.OgrenciSonuclari.Count Öğrenci</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm rounded-3 p-3 h-100" style="border-top: 4px solid #0d6efd !important;">
+                <div class="text-muted small">Değerlendirilen Sınavlar</div>
+                <div class="fs-4 fw-bold text-dark">@Model.DersSinavlari.Count Bileşen</div>
+                <div class="small text-muted">Bütünleme Kullanılan: <strong>@Model.ButunlemeyeGirenSayisi</strong> Öğr.</div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm rounded-3 p-3 h-100" style="border-top: 4px solid #d97706 !important;">
+                <div class="text-muted small">Birleşik ÖÇ Başarısı</div>
+                <div class="fs-4 fw-bold text-dark">@Model.CiktiOzetleri.Count(c => c.EsigiGectiMi) / @Model.CiktiOzetleri.Count</div>
+                <div class="small text-muted">Eşiği Karşılayan Çıktı Sayısı</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Dönem Sonu Birleşik ÖÇ Performans Tablosu -->
+    <div class="card border-0 shadow-sm rounded-4 mb-4 bg-white">
+        <div class="card-header bg-white py-3 px-4 fw-bold text-dark">
+            Dönem Sonu Birleşik Öğrenme Çıktısı (ÖÇ) Başarı Analizi
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-4" style="width: 85px;">Kod</th>
+                        <th>Öğrenme Çıktısı Açıklaması</th>
+                        <th class="text-center" style="width: 110px;">Vize Başarısı</th>
+                        <th class="text-center" style="width: 125px;">Final / Büt. Başarısı</th>
+                        <th style="width: 210px;">Birleşik Başarı</th>
+                        <th class="text-center pe-4" style="width: 155px;">Durum</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var oc in Model.CiktiOzetleri)
+                    {
+                        <tr>
+                            <td class="ps-4 fw-bold text-primary">@oc.Cikti.Kod</td>
+                            <td>@oc.Cikti.Aciklama</td>
+                            <td class="text-center">%@oc.VizeBasariOrani.ToString("0.0", trCulture)</td>
+                            <td class="text-center">%@oc.FinalBasariOrani.ToString("0.0", trCulture)</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="progress flex-grow-1" style="height: 8px;">
+                                        <div class="progress-bar @(oc.EsigiGectiMi ? "bg-success" : "bg-danger")"
+                                             style="width: @oc.BirlesikBasariOrani.ToString(CultureInfo.InvariantCulture)%;"></div>
+                                    </div>
+                                    <span class="fw-bold">%@oc.BirlesikBasariOrani.ToString("0.0", trCulture)</span>
+                                </div>
+                            </td>
+                            <td class="text-center pe-4">
+                                @if (oc.ToplamSoruSayisi == 0)
+                                {
+                                    <span class="badge bg-secondary">Ölçülmedi / Yetersiz veri</span>
+                                }
+                                else if (oc.EsigiGectiMi)
+                                {
+                                    <span class="badge bg-success">Eşik Karşılandı</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-danger">Eşiğin Altında</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Öğrenci Bazlı Dönem Sonu Not Çizelgesi -->
+    <div class="card border-0 shadow-sm rounded-4 bg-white">
+        <div class="card-header bg-white py-3 px-4 d-flex justify-content-between align-items-center">
+            <h6 class="mb-0 fw-bold text-dark">Öğrenci Dönem Sonu Başarı Çizelgesi (@Model.OgrenciSonuclari.Count Öğrenci)</h6>
+            <span class="small text-muted">DC: Koşullu Geçer &bull; DD/FD/FF: Kalır</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-4">Öğrenci No</th>
+                        <th>Ad Soyad</th>
+                        <th class="text-end">Vize</th>
+                        <th class="text-end">Final</th>
+                        <th class="text-end">Bütünleme</th>
+                        <th class="text-end">Dönem Sonu</th>
+                        <th class="text-center">Harf</th>
+                        <th class="text-center pe-4">Durum</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model.OgrenciSonuclari)
+                    {
+                        string harfRozet = item.HarfNotu is "AA" or "BA" or "BB" ? "bg-success"
+                        : item.HarfNotu is "CB" or "CC" ? "bg-primary"
+                        : item.HarfNotu == "DC" ? "bg-warning text-dark"
+                        : "bg-danger";
+
+                        <tr>
+                            <td class="ps-4 fw-semibold">@item.Ogrenci.OgrenciNo</td>
+                            <td>@item.Ogrenci.AdSoyad</td>
+                            <td class="text-end">@(item.VizePuan?.ToString("0.00", trCulture) ?? "-")</td>
+                            <td class="text-end">@(item.FinalHamPuan?.ToString("0.00", trCulture) ?? "-")</td>
+                            <td class="text-end">
+                                @if (item.ButunlemePuan.HasValue)
+                                {
+                                    <span class="fw-semibold text-primary">@item.ButunlemePuan.Value.ToString("0.00", trCulture)</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted">-</span>
+                                }
+                            </td>
+                            <td class="text-end fw-bold text-dark">@item.DonemSonuPuan.ToString("0.00", trCulture)</td>
+                            <td class="text-center"><span class="badge @harfRozet px-2">@item.HarfNotu</span></td>
+                            <td class="text-center pe-4">
+                                @if (item.HarfNotu == "DC")
+                                {
+                                    <span class="badge bg-warning text-dark px-2">Koşullu Geçti</span>
+                                }
+                                else if (item.GectiMi)
+                                {
+                                    <span class="badge bg-success px-2">Geçti</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-danger px-2">Kaldı</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>

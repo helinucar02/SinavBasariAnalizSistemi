@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SinavBasariAnalizSistemi.Data;
 using SinavBasariAnalizSistemi.Models;
+using SinavBasariAnalizSistemi.Services;
 
 namespace SinavBasariAnalizSistemi.Controllers
 {
@@ -13,11 +14,12 @@ namespace SinavBasariAnalizSistemi.Controllers
     {
         private readonly AppDbContext _context;
         private readonly UserManager<ApplicationUser> _userManager;
-
-        public DerslerController(AppDbContext context, UserManager<ApplicationUser> userManager)
+        private readonly DonemSonuDegerlendirmeServisi _donemServisi;
+        public DerslerController(AppDbContext context, UserManager<ApplicationUser> userManager, DonemSonuDegerlendirmeServisi donemServisi)
         {
             _context = context;
             _userManager = userManager;
+            _donemServisi = donemServisi;
         }
 
         // İzleme ve rapor görüntüleme yetkisi (Dekanlık: tüm fakülte, Bölüm Başkanı: kendi bölümü, Eğitmen: atandığı dersler)
@@ -133,10 +135,29 @@ namespace SinavBasariAnalizSistemi.Controllers
             ViewBag.IslemYetkiliMi = await DerseIslemYetkiliMiAsync(id.Value);
             ViewBag.YardimciYonetebilirMi = await YardimciYonetimYetkiliMiAsync(id.Value);
             ViewBag.OgrenciSayisi = await _context.DersOgrenciler.CountAsync(d => d.DersId == id.Value);
-            ViewBag.Sinavlar = await _context.Sinavlar
+
+            var sinavlar = await _context.Sinavlar
                 .Where(s => s.DersId == id.Value)
                 .OrderByDescending(s => s.Tarih)
                 .ToListAsync();
+            ViewBag.Sinavlar = sinavlar;
+
+            var sinavHedefAdimlari = new Dictionary<int, string>();
+            foreach (var s in sinavlar)
+            {
+                bool ocEslesmis = await _context.SoruOgrenmeCiktilari
+                    .AnyAsync(soc => soc.Soru.SinavId == s.Id);
+                bool puanlanmis = await _context.OgrenciSinavlar
+                    .AnyAsync(os => os.SinavId == s.Id);
+                bool cevapVar = await _context.CevapAnahtarlari
+                    .AnyAsync(ca => ca.Soru.SinavId == s.Id);
+
+                sinavHedefAdimlari[s.Id] = ocEslesmis ? "AnalizRapor"
+                    : puanlanmis ? "OgrenmeCiktilari"
+                    : cevapVar ? "VeriEslestirme"
+                    : "CevapAnahtari";
+            }
+            ViewBag.SinavHedefAdimlari = sinavHedefAdimlari;
 
             var mevcutAtamalar = await _context.DersEgitmenler
                 .Where(de => de.DersId == id.Value)
@@ -381,6 +402,73 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             TempData["Basari"] = $"{eklenenSayi} öğrenci listeye başarıyla eklendi.";
             return RedirectToAction("Index");
+        }
+        // GET: Dersler/DonemSonu/5
+        [HttpGet]
+        public async Task<IActionResult> DonemSonu(int id)
+        {
+            if (!await DerseGoruntulemeYetkiliMiAsync(id)) return Forbid();
+
+            var rapor = await _donemServisi.HesaplaVeKaydetAsync(id, veritabaninaKaydet: true);
+            if (rapor == null) return NotFound();
+
+            ViewBag.IslemYetkiliMi = await DerseIslemYetkiliMiAsync(id);
+            return View(rapor);
+        }
+
+        // POST: Dersler/DonemSonuHesapla
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DonemSonuHesapla(
+            int dersId,
+            decimal vizeAgirlik,
+            decimal finalAgirlik,
+            bool butunlemeFinaleYerGecer = false)
+        {
+            if (!await DerseIslemYetkiliMiAsync(dersId)) return Forbid();
+
+            if (vizeAgirlik < 0 || finalAgirlik < 0 || (vizeAgirlik + finalAgirlik) != 100)
+            {
+                TempData["Hata"] = "Vize ve Final ağırlıkları toplamı tam %100 olmalıdır.";
+                return RedirectToAction(nameof(DonemSonu), new { id = dersId });
+            }
+
+            await _donemServisi.HesaplaVeKaydetAsync(
+                dersId,
+                ozelVizeAgirlik: vizeAgirlik,
+                ozelFinalAgirlik: finalAgirlik,
+                butunlemeFinaleYerGecer: butunlemeFinaleYerGecer,
+                veritabaninaKaydet: true);
+
+            var yetkili = await _userManager.GetUserAsync(User);
+            if (yetkili != null)
+            {
+                _context.DenetimKayitlari.Add(new DenetimKaydi
+                {
+                    KullaniciId = yetkili.Id,
+                    IslemTuru = "DonemSonuHesaplama",
+                    Aciklama = $"Ders #{dersId} için dönem sonu notları (%{vizeAgirlik} Vize + %{finalAgirlik} Final, Bütünleme: {butunlemeFinaleYerGecer}) hesaplandı."
+                });
+                await _context.SaveChangesAsync();
+            }
+
+            TempData["Basari"] = "Dönem sonu birleşik notlar ve öğrenme çıktıları güncellendi.";
+            return RedirectToAction(nameof(DonemSonu), new { id = dersId });
+        }
+
+        // GET: Dersler/DonemSonuExcelIndir/5
+        [HttpGet]
+        public async Task<IActionResult> DonemSonuExcelIndir(int id)
+        {
+            if (!await DerseGoruntulemeYetkiliMiAsync(id)) return Forbid();
+
+            var dosya = await _donemServisi.DonemSonuObsExcelOlusturAsync(id);
+            if (dosya == null) return NotFound();
+
+            return File(
+                dosya.Value.Icerik,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                dosya.Value.DosyaAdi);
         }
     }
 }
