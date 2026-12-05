@@ -7,8 +7,7 @@
     int? sinavId = ViewBag.SinavId as int?;
     var ogrenmeCiktilari = ViewBag.OgrenmeCiktilari as List<OgrenmeCiktisi> ?? new();
     var ciktiBasariOranlari = ViewBag.CiktiBasariOranlari as Dictionary<int, decimal> ?? new();
-    var soruSeciliCiktilar = ViewBag.SoruSeciliCiktilar as Dictionary<int, int> ?? new();
-    var soruEslesmeDetaylari = ViewBag.SoruEslesmeDetaylari as Dictionary<int, SoruOgrenmeCiktisi> ?? new();
+    var soruEslesmeListeleri = ViewBag.SoruEslesmeListeleri as Dictionary<int, List<SoruOgrenmeCiktisi>> ?? new();
     var sorular = sinav?.Sorular?.OrderBy(s => s.SoruNo).ToList() ?? new List<Soru>();
     var trCulture = new CultureInfo("tr-TR");
 }
@@ -75,6 +74,17 @@
         border-top: 4px solid #0b2545;
         background-color: #ffffff;
     }
+
+    .sba-pct-box {
+        min-width: 112px;
+        width: 112px;
+        flex-shrink: 0;
+    }
+
+        .sba-pct-box input {
+            padding-left: 4px !important;
+            padding-right: 4px !important;
+        }
 </style>
 
 <div class="container py-4">
@@ -125,7 +135,7 @@
         <div class="sba-header-bar py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div>
                 <h5 class="mb-0 fw-bold">@ders?.DersKodu &mdash; @ders?.DersAdi (@(sinav?.Tur.ToString() ?? "Sınav"))</h5>
-                <small class="text-white-50">Sınav sorularını dersin öğrenme çıktılarıyla eşleştirin ve çıktı bazlı başarıyı inceleyin</small>
+                <small class="text-white-50">Her soruyu birincil ve isteğe bağlı ikincil/üçüncül öğrenme çıktılarıyla eşleştirip katkı paylarını belirleyin</small>
             </div>
             <div class="d-flex flex-wrap gap-2">
                 <span class="badge bg-warning text-dark fw-semibold px-3 py-2 rounded-pill">@sorular.Count Soru</span>
@@ -136,7 +146,10 @@
         <div class="card-body p-4 p-md-5">
             <!-- Başlık ve Yapay Zekâ Eşleştirme Aksiyonu -->
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
-                <h6 class="fw-bold text-dark mb-0">Soru &mdash; Öğrenme Çıktısı Eşleştirmeleri</h6>
+                <div>
+                    <h6 class="fw-bold text-dark mb-0">Soru &mdash; Çoklu Öğrenme Çıktısı Eşleştirmeleri</h6>
+                    <small class="text-muted">Bir soru birden fazla öğrenme çıktısını ölçüyorsa toplam katkı payı otomatik %100 olarak paylaştırılır.</small>
+                </div>
 
                 @if (ogrenmeCiktilari.Any() && sorular.Any())
                 {
@@ -165,10 +178,10 @@
                     <table class="table table-hover align-middle mb-0">
                         <thead class="table-light">
                             <tr>
-                                <th style="width: 90px;">Soru No</th>
+                                <th style="width: 85px;">Soru No</th>
                                 <th>Soru Bilgisi ve AI Gerekçesi</th>
-                                <th style="width: 110px;" class="text-center">Puan</th>
-                                <th style="width: 340px;">Öğrenme Çıktısı</th>
+                                <th style="width: 75px;" class="text-center">Puan</th>
+                                <th style="width: 450px;">Öğrenme Çıktıları ve Katkı Payı (%)</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -176,8 +189,18 @@
                             {
                                 @foreach (var soru in sorular)
                                 {
-                                    int? seciliCiktiId = soruSeciliCiktilar.TryGetValue(soru.Id, out var cid) ? cid : null;
-                                    soruEslesmeDetaylari.TryGetValue(soru.Id, out var detay);
+                                    var liste = soruEslesmeListeleri.TryGetValue(soru.Id, out var l) ? l : new List<SoruOgrenmeCiktisi>();
+                                    var birincil = liste.ElementAtOrDefault(0);
+                                    var ikincil = liste.ElementAtOrDefault(1);
+                                    var ucuncul = liste.ElementAtOrDefault(2);
+
+                                    int? birincilId = birincil?.OgrenmeCiktisiId;
+                                    int? ikincilId = ikincil?.OgrenmeCiktisiId;
+                                    int? ucunculId = ucuncul?.OgrenmeCiktisiId;
+
+                                    decimal p1 = birincil != null ? Math.Round(birincil.KatkiAgirligi, 0) : 100m;
+                                    decimal p2 = ikincil != null ? Math.Round(ikincil.KatkiAgirligi, 0) : 0m;
+                                    decimal p3 = ucuncul != null ? Math.Round(ucuncul.KatkiAgirligi, 0) : 0m;
 
                                     <tr>
                                         <td class="fw-bold">Soru @soru.SoruNo</td>
@@ -196,14 +219,14 @@
                                                 <span class="badge bg-danger bg-opacity-10 text-danger mt-1">İptal</span>
                                             }
 
-                                            @if (detay != null)
+                                            @if (birincil != null)
                                             {
                                                 <div class="mt-1 small">
-                                                    @if (detay.EslesmeKaynagi == EslesmeKaynagi.YapayZeka)
+                                                    @if (birincil.EslesmeKaynagi == EslesmeKaynagi.YapayZeka)
                                                     {
                                                         <span class="badge bg-info text-dark me-1">Yapay Zekâ Önerisi</span>
-                                                        <span class="badge @(detay.Onaylandi ? "bg-success" : "bg-warning text-dark")">
-                                                            @(detay.Onaylandi ? "Onaylandı" : "Onay Bekliyor")
+                                                        <span class="badge @(birincil.Onaylandi ? "bg-success" : "bg-warning text-dark")">
+                                                            @(birincil.Onaylandi ? "Onaylandı" : "Onay Bekliyor")
                                                         </span>
                                                     }
                                                     else
@@ -211,24 +234,98 @@
                                                         <span class="badge bg-secondary me-1">Elle Eşleşti</span>
                                                     }
 
-                                                    @if (!string.IsNullOrWhiteSpace(detay.AiGerekce))
+                                                    @if (liste.Count > 1)
                                                     {
-                                                        <div class="text-muted mt-1"><strong>Gerekçe:</strong> @detay.AiGerekce</div>
+                                                        string payOzeti = string.Join(" / ", liste.Select(x => $"%{Math.Round(x.KatkiAgirligi, 0)}"));
+                                                        <span class="badge bg-primary bg-opacity-10 text-primary ms-1">Çoklu ÖÇ (@payOzeti)</span>
+                                                    }
+
+                                                    @foreach (var es in liste.Where(x => !string.IsNullOrWhiteSpace(x.AiGerekce)))
+                                                    {
+                                                        <div class="text-muted mt-1"><strong>Gerekçe:</strong> @es.AiGerekce</div>
                                                     }
                                                 </div>
                                             }
                                         </td>
                                         <td class="text-center fw-semibold">@soru.Puan.ToString("0.##", trCulture)</td>
                                         <td>
-                                            <select name="soruCiktiEslesmeleri[@soru.Id]" class="form-select form-select-sm soru-cikti-select">
-                                                <option value="">-- Öğrenme Çıktısı Seçin --</option>
-                                                @foreach (var cikti in ogrenmeCiktilari)
-                                                {
-                                                    <option value="@cikti.Id" selected="@(seciliCiktiId == cikti.Id)">
-                                                        @cikti.Kod - @cikti.Aciklama
-                                                    </option>
-                                                }
-                                            </select>
+                                            <!-- 1. ÖÇ -->
+                                            <div class="d-flex align-items-center gap-1 mb-1">
+                                                <span class="badge bg-dark" style="min-width: 54px;">1. ÖÇ</span>
+                                                <select name="birincilCiktilar[@soru.Id]" class="form-select form-select-sm soru-cikti-select">
+                                                    <option value="">-- Birincil ÖÇ Seçin --</option>
+                                                    @foreach (var cikti in ogrenmeCiktilari)
+                                                    {
+                                                        <option value="@cikti.Id" selected="@(birincilId == cikti.Id)">
+                                                            @cikti.Kod - @cikti.Aciklama
+                                                        </option>
+                                                    }
+                                                </select>
+                                                <div class="input-group input-group-sm sba-pct-box">
+                                                    <input type="number"
+                                                           name="birincilAgirliklar[@soru.Id]"
+                                                           id="p1_@soru.Id"
+                                                           value="@p1.ToString("0", CultureInfo.InvariantCulture)"
+                                                           min="10" max="100" step="5"
+                                                           class="form-control text-center fw-semibold"
+                                                    @(ikincilId.HasValue ? "" : "readonly")
+                                                           oninput="payHesapla(@soru.Id)" />
+                                                    <span class="input-group-text px-2">%</span>
+                                                </div>
+                                            </div>
+
+                                            <!-- 2. ÖÇ -->
+                                            <div class="d-flex align-items-center gap-1 mb-1">
+                                                <span class="badge bg-light text-secondary border" style="min-width: 54px;">2. ÖÇ</span>
+                                                <select name="ikincilCiktilar[@soru.Id]"
+                                                        id="s2_@soru.Id"
+                                                        class="form-select form-select-sm"
+                                                        onchange="cokluDegisti(@soru.Id)">
+                                                    <option value="">-- 2. ÖÇ (İsteğe Bağlı) --</option>
+                                                    @foreach (var cikti in ogrenmeCiktilari)
+                                                    {
+                                                        <option value="@cikti.Id" selected="@(ikincilId == cikti.Id)">
+                                                            @cikti.Kod - @cikti.Aciklama
+                                                        </option>
+                                                    }
+                                                </select>
+                                                <div class="input-group input-group-sm sba-pct-box">
+                                                    <input type="number"
+                                                           name="ikincilAgirliklar[@soru.Id]"
+                                                           id="p2_@soru.Id"
+                                                           value="@p2.ToString("0", CultureInfo.InvariantCulture)"
+                                                           min="0" max="90" step="5"
+                                                           class="form-control text-center @(ucunculId.HasValue ? "fw-semibold" : "bg-light text-muted")"
+                                                    @(ucunculId.HasValue ? "" : "readonly")
+                                                           oninput="payHesapla(@soru.Id)" />
+                                                    <span class="input-group-text px-2">%</span>
+                                                </div>
+                                            </div>
+
+                                            <!-- 3. ÖÇ -->
+                                            <div class="d-flex align-items-center gap-1">
+                                                <span class="badge bg-light text-secondary border" style="min-width: 54px;">3. ÖÇ</span>
+                                                <select name="ucunculCiktilar[@soru.Id]"
+                                                        id="s3_@soru.Id"
+                                                        class="form-select form-select-sm"
+                                                        onchange="cokluDegisti(@soru.Id)">
+                                                    <option value="">-- 3. ÖÇ (İsteğe Bağlı) --</option>
+                                                    @foreach (var cikti in ogrenmeCiktilari)
+                                                    {
+                                                        <option value="@cikti.Id" selected="@(ucunculId == cikti.Id)">
+                                                            @cikti.Kod - @cikti.Aciklama
+                                                        </option>
+                                                    }
+                                                </select>
+                                                <div class="input-group input-group-sm sba-pct-box">
+                                                    <input type="text"
+                                                           id="p3_@soru.Id"
+                                                           value="@p3.ToString("0", CultureInfo.InvariantCulture)"
+                                                           class="form-control text-center bg-light text-muted"
+                                                           readonly />
+                                                    <span class="input-group-text px-2">%</span>
+                                                </div>
+                                            </div>
                                         </td>
                                     </tr>
                                 }
@@ -253,7 +350,7 @@
 
                 <!-- Öğrenme Çıktısı Başarı Özeti -->
                 <div class="mt-5">
-                    <h6 class="fw-bold text-dark mb-3 pb-2 border-bottom">Öğrenme Çıktısı Başarı Özeti</h6>
+                    <h6 class="fw-bold text-dark mb-3 pb-2 border-bottom">Öğrenme Çıktısı Başarı Özeti (Katkı Ağırlıklı)</h6>
 
                     @if (ogrenmeCiktilari.Any())
                     {
@@ -329,6 +426,58 @@
             selects.forEach((sel, idx) => {
                 sel.value = options[idx % options.length].value;
             });
+        };
+
+        window.cokluDegisti = function (soruId) {
+            const s2 = document.getElementById("s2_" + soruId);
+            const s3 = document.getElementById("s3_" + soruId);
+            const p1 = document.getElementById("p1_" + soruId);
+            const p2 = document.getElementById("p2_" + soruId);
+            const p3 = document.getElementById("p3_" + soruId);
+
+            if (!s2.value && !s3.value) {
+                p1.value = "100";
+                p1.setAttribute("readonly", "readonly");
+                p2.value = "0";
+                p2.setAttribute("readonly", "readonly");
+                p2.classList.add("bg-light", "text-muted");
+                p3.value = "0";
+            } else if (s2.value && !s3.value) {
+                p1.removeAttribute("readonly");
+                p2.setAttribute("readonly", "readonly");
+                p2.classList.add("bg-light", "text-muted");
+                if (parseInt(p1.value || "100", 10) >= 95) p1.value = "70";
+                payHesapla(soruId);
+            } else {
+                p1.removeAttribute("readonly");
+                p2.removeAttribute("readonly");
+                p2.classList.remove("bg-light", "text-muted");
+                if (parseInt(p1.value || "100", 10) >= 85) p1.value = "50";
+                if (parseInt(p2.value || "0", 10) <= 0) p2.value = "30";
+                payHesapla(soruId);
+            }
+        };
+
+        window.payHesapla = function (soruId) {
+            const s2 = document.getElementById("s2_" + soruId);
+            const s3 = document.getElementById("s3_" + soruId);
+            const p1 = document.getElementById("p1_" + soruId);
+            const p2 = document.getElementById("p2_" + soruId);
+            const p3 = document.getElementById("p3_" + soruId);
+
+            if (!s3.value) {
+                let v1 = Math.min(90, Math.max(10, parseInt(p1.value || "70", 10) || 70));
+                p1.value = v1;
+                p2.value = s2.value ? (100 - v1) : 0;
+                p3.value = "0";
+            } else {
+                let v1 = Math.min(80, Math.max(10, parseInt(p1.value || "50", 10) || 50));
+                let maxV2 = 90 - v1;
+                let v2 = Math.min(maxV2, Math.max(10, parseInt(p2.value || "30", 10) || 30));
+                p1.value = v1;
+                p2.value = v2;
+                p3.value = 100 - v1 - v2;
+            }
         };
     </script>
 }

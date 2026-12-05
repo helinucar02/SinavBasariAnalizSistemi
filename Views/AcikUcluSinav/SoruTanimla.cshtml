@@ -1,0 +1,93 @@
+﻿@using SinavBasariAnalizSistemi.Models
+@using System.Globalization
+@model List<Soru>
+@{
+    var ders = ViewBag.Ders as Ders;
+    var sinav = ViewBag.Sinav as Sinav;
+    ViewData["Title"] = $"Soru & Puan Tanımlama - {ders?.DersKodu}";
+}
+
+<div class="container py-4">
+    @if (TempData["Basari"] != null)
+    {
+        <div class="alert alert-success py-2 small">@TempData["Basari"]</div>
+    }
+
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
+        <div class="py-3 px-4 text-white d-flex flex-wrap justify-content-between align-items-center gap-2"
+             style="background: linear-gradient(90deg, #0b2545 0%, #13315c 100%); border-bottom: 3px solid #ffc107;">
+            <div>
+                <h5 class="mb-0 fw-bold">@ders?.DersKodu &mdash; @sinav?.Baslik (@sinav?.Sekil)</h5>
+                <small class="text-white-50">Açık Uçlu / Karma Sınav Soru Metinleri ve Puan Dağılımı</small>
+            </div>
+            <a asp-controller="Dersler" asp-action="Details" asp-route-id="@ders?.Id"
+               class="btn btn-sm btn-outline-light rounded-pill px-3">
+                Ders Detayı
+            </a>
+        </div>
+
+        <form asp-action="SoruTanimlaKaydet" method="post">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@ders?.Id" />
+            <input type="hidden" name="sinavId" value="@sinav?.Id" />
+
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-4 text-center" style="width: 90px;">Soru</th>
+                            <th style="width: 175px;">Soru Tipi</th>
+                            <th>Soru Metni / Açıklaması</th>
+                            <th class="text-center pe-4" style="width: 130px;">Maks. Puan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var soru in Model)
+                        {
+                            <tr>
+                                <td class="ps-4 text-center fw-bold">Soru @soru.SoruNo</td>
+                                <td>
+                                    <select name="Tip_@soru.Id" class="form-select form-select-sm">
+                                        @if (soru.SoruTipi == SinavSekli.AcikUclu)
+                                        {
+                                            <option value="AcikUclu" selected>Açık Uçlu</option>
+                                            <option value="CoktanSecmeli">Çoktan Seçmeli</option>
+                                        }
+                                        else
+                                        {
+                                            <option value="AcikUclu">Açık Uçlu</option>
+                                            <option value="CoktanSecmeli" selected>Çoktan Seçmeli</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td>
+                                    <input type="text" name="Metin_@soru.Id" value="@soru.Metin"
+                                           class="form-control form-control-sm"
+                                           placeholder="Soru metnini veya ölçtüğü konuyu girin..." />
+                                </td>
+                                <td class="pe-4">
+                                    <input type="number" step="0.5" min="0" max="100"
+                                           name="Puan_@soru.Id"
+                                           value="@soru.Puan.ToString("0.##", CultureInfo.InvariantCulture)"
+                                           class="form-control form-control-sm text-center fw-bold" />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="card-footer bg-light py-3 px-4 d-flex justify-content-between align-items-center">
+                <span class="small text-muted">Toplam tanımlı puan: <strong>@Model.Sum(s => s.Puan).ToString("0.##")</strong></span>
+                <div class="d-flex gap-2">
+                    <button type="submit" name="puanlamayaGec" value="false" class="btn btn-sm btn-outline-primary rounded-pill px-3">
+                        Kaydet
+                    </button>
+                    <button type="submit" name="puanlamayaGec" value="true" class="btn btn-sm btn-primary rounded-pill px-4 fw-semibold">
+                        Kaydet ve Puanlamaya Geç &rarr;
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>

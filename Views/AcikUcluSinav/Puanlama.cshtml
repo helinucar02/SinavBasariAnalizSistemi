@@ -1,0 +1,265 @@
+﻿@using SinavBasariAnalizSistemi.Models
+@using System.Globalization
+@{
+    var ders = ViewBag.Ders as Ders;
+    var sinav = ViewBag.Sinav as Sinav;
+    var acikUcluSorular = ViewBag.AcikUcluSorular as List<Soru> ?? new List<Soru>();
+    var ogrenciler = ViewBag.Ogrenciler as List<Ogrenci> ?? new List<Ogrenci>();
+    var ogrenciSinavlar = ViewBag.OgrenciSinavlar as Dictionary<int, OgrenciSinav> ?? new Dictionary<int, OgrenciSinav>();
+    var loglar = ViewBag.DegisiklikLoglari as List<NotDegisiklikLogu> ?? new List<NotDegisiklikLogu>();
+    var trCulture = new CultureInfo("tr-TR");
+
+    int girenSayisi = ogrenciSinavlar.Count;
+    int girmeyenSayisi = Math.Max(0, ogrenciler.Count - girenSayisi);
+
+    ViewData["Title"] = $"Açık Uçlu Puanlama - {ders?.DersKodu}";
+}
+
+<div class="container py-4">
+    @if (TempData["Basari"] != null)
+    {
+        <div class="alert alert-success py-2 small">@TempData["Basari"]</div>
+    }
+    @if (TempData["Hata"] != null)
+    {
+        <div class="alert alert-danger py-2 small">@TempData["Hata"]</div>
+    }
+
+    <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white mb-4">
+        <div class="py-3 px-4 text-white d-flex flex-wrap justify-content-between align-items-center gap-2"
+             style="background: linear-gradient(90deg, #0b2545 0%, #13315c 100%); border-bottom: 3px solid #ffc107;">
+            <div>
+                <h5 class="mb-0 fw-bold">@ders?.DersKodu &mdash; @sinav?.Baslik (Açık Uçlu Puanlama)</h5>
+                <small class="text-white-50">Sınava girmeyen öğrencilerin kutularını boş bırakın; boş kâğıt verenlere 0 girin.</small>
+            </div>
+            <div class="d-flex gap-2">
+                <a asp-action="SoruTanimla" asp-route-id="@ders?.Id" asp-route-sinavId="@sinav?.Id"
+                   class="btn btn-sm btn-outline-light rounded-pill px-3">
+                    &larr; Soruları Düzenle
+                </a>
+                <a asp-controller="Dersler" asp-action="Details" asp-route-id="@ders?.Id"
+                   class="btn btn-sm btn-warning text-dark fw-semibold rounded-pill px-3">
+                    Ders Detayı
+                </a>
+            </div>
+        </div>
+
+        <!-- Katılım Özeti ve Hızlı Filtre Çubuğu -->
+        <div class="px-4 py-3 bg-light border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex flex-wrap gap-3 small">
+                <span>Kayıtlı: <strong>@ogrenciler.Count</strong></span>
+                <span class="text-success">Puan Girilen (Girdi): <strong id="girenSayac">@girenSayisi</strong></span>
+                <span class="text-secondary">Boş / Girmeyen: <strong id="girmeyenSayac">@girmeyenSayisi</strong></span>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <input type="text" id="ogrenciFiltreInput" class="form-control form-control-sm" style="width: 190px;"
+                       placeholder="Öğrenci no / ad ara..." oninput="tabloFiltrele()" />
+                <div class="btn-group btn-group-sm" role="group">
+                    <button type="button" class="btn btn-dark active katilim-btn" data-durum="hepsi" onclick="durumSec('hepsi', this)">
+                        Tümü (@ogrenciler.Count)
+                    </button>
+                    <button type="button" class="btn btn-outline-success katilim-btn" data-durum="girdi" onclick="durumSec('girdi', this)">
+                        Girenler (@girenSayisi)
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary katilim-btn" data-durum="girmedi" onclick="durumSec('girmedi', this)">
+                        Girmeyenler (@girmeyenSayisi)
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <form asp-action="PuanlamaKaydet" method="post">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@ders?.Id" />
+            <input type="hidden" name="sinavId" value="@sinav?.Id" />
+
+            <div class="table-responsive">
+                <table class="table table-bordered table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-3" style="width: 115px;">Öğrenci No</th>
+                            <th style="min-width: 175px;">Ad Soyad</th>
+                            <th class="text-center" style="width: 110px;">Durum</th>
+                            @foreach (var s in acikUcluSorular)
+                            {
+                                <th class="text-center" style="min-width: 100px;">
+                                    <div>Soru @s.SoruNo</div>
+                                    <span class="badge bg-secondary">Maks: @s.Puan.ToString("0.##")</span>
+                                </th>
+                            }
+                            <th class="text-end" style="width: 105px;">Toplam</th>
+                            <th class="text-center pe-3" style="width: 95px;">İşlem</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var ogr in ogrenciler)
+                        {
+                            bool girdiMi = ogrenciSinavlar.TryGetValue(ogr.Id, out var osKayit);
+
+                            <tr class="puan-satiri @(girdiMi ? "" : "table-light")"
+                                data-ogr-id="@ogr.Id"
+                                data-durum="@(girdiMi ? "girdi" : "girmedi")">
+                                <td class="ps-3 fw-semibold">@ogr.OgrenciNo</td>
+                                <td class="text-uppercase">@ogr.AdSoyad</td>
+                                <td class="text-center durum-hucre">
+                                    @if (girdiMi)
+                                    {
+                                        <span class="badge bg-success">Girdi</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary">Girmedi</span>
+                                    }
+                                </td>
+                                @foreach (var s in acikUcluSorular)
+                                {
+                                    var mevcutCevap = osKayit?.OgrenciCevaplari.FirstOrDefault(oc => oc.SoruId == s.Id);
+                                    string deger = mevcutCevap != null
+                                    ? mevcutCevap.AlinanPuan.ToString("0.##", CultureInfo.InvariantCulture)
+                                    : "";
+
+                                    <td class="text-center p-1">
+                                        <input type="number" step="0.5" min="0"
+                                               max="@s.Puan.ToString("0.##", CultureInfo.InvariantCulture)"
+                                               name="Puan_@(ogr.Id)_@(s.Id)"
+                                               value="@deger"
+                                               oninput="satirGuncelle(this)"
+                                               class="form-control form-control-sm text-center mx-auto puan-input"
+                                               style="max-width: 82px;" />
+                                    </td>
+                                }
+                                <td class="text-end fw-bold text-dark toplam-hucre">
+                                    @(osKayit != null ? osKayit.NihaiPuan.ToString("0.00", trCulture) : "-")
+                                </td>
+                                <td class="text-center pe-3">
+                                    @if (girdiMi)
+                                    {
+                                        <button type="submit"
+                                                formaction="@Url.Action("GirmediIsaretle", "AcikUcluSinav", new { id = ders?.Id, sinavId = sinav?.Id, ogrenciId = ogr.Id })"
+                                                formnovalidate
+                                                onclick="return confirm('Bu öğrencinin puan kaydını silip GİRMEDİ olarak işaretlemek istiyor musunuz?');"
+                                                class="btn btn-sm btn-outline-danger py-0 px-2"
+                                                title="Kaydı sil ve Girmedi yap">
+                                            Girmedi
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">-</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="card-footer bg-light p-3">
+                <div class="row g-2 align-items-center">
+                    <div class="col-md-6">
+                        <input type="text" name="degisiklikGerekcesi" class="form-control form-control-sm"
+                               placeholder="Mevcut bir puanı değiştiriyorsanız gerekçe yazın (örn. 2. soruda kısmi puan eklendi)..." />
+                    </div>
+                    <div class="col-md-6 text-end d-flex justify-content-end gap-2">
+                        <button type="submit" name="sonrakiAdimaGec" value="false"
+                                class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold">
+                            Puanları Kaydet
+                        </button>
+                        <button type="submit" name="sonrakiAdimaGec" value="true"
+                                class="btn btn-sm btn-success rounded-pill px-4 fw-semibold">
+                            Kaydet ve 5. Adıma (ÖÇ) Geç &rarr;
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    @if (loglar.Any())
+    {
+        <div class="card border-0 shadow-sm rounded-4 bg-white">
+            <div class="card-header bg-white py-3 px-4 fw-bold text-dark small">
+                Not Değişiklik Kayıtları (Denetim İzi)
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-4">Tarih</th>
+                            <th>Öğrenci</th>
+                            <th class="text-center">Eski &rarr; Yeni</th>
+                            <th>Gerekçe</th>
+                            <th class="pe-4">Değiştiren</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var log in loglar)
+                        {
+                            <tr>
+                                <td class="ps-4">@log.DegisiklikTarihi.ToString("dd.MM.yyyy HH:mm")</td>
+                                <td>@log.OgrenciSinav?.Ogrenci?.AdSoyad</td>
+                                <td class="text-center fw-semibold">@log.EskiPuan.ToString("0.00") &rarr; @log.YeniPuan.ToString("0.00")</td>
+                                <td>@log.Gerekce</td>
+                                <td class="pe-4">@log.DegistirenKullanici?.AdSoyad</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+@section Scripts {
+    <script>
+        let seciliDurum = "hepsi";
+
+        function satirGuncelle(input) {
+            const tr = input.closest("tr");
+            const inputs = tr.querySelectorAll(".puan-input");
+            let doluVar = false;
+            let toplam = 0;
+
+            inputs.forEach(inp => {
+                const val = inp.value.trim();
+                if (val !== "") {
+                    doluVar = true;
+                    const sayi = parseFloat(val.replace(",", "."));
+                    if (!isNaN(sayi)) toplam += sayi;
+                }
+            });
+
+            const durumHucre = tr.querySelector(".durum-hucre");
+            const toplamHucre = tr.querySelector(".toplam-hucre");
+
+            if (doluVar) {
+                tr.dataset.durum = "girdi";
+                tr.classList.remove("table-light");
+                durumHucre.innerHTML = '<span class="badge bg-success">Girdi</span>';
+                toplamHucre.textContent = toplam.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            } else {
+                tr.dataset.durum = "girmedi";
+                tr.classList.add("table-light");
+                durumHucre.innerHTML = '<span class="badge bg-secondary">Girmedi</span>';
+                toplamHucre.textContent = "-";
+            }
+        }
+
+        function durumSec(durum, btn) {
+            seciliDurum = durum;
+            document.querySelectorAll(".katilim-btn").forEach(b => b.classList.remove("active"));
+            btn.classList.add("active");
+            tabloFiltrele();
+        }
+
+        function tabloFiltrele() {
+            const arama = document.getElementById("ogrenciFiltreInput").value.toLowerCase().trim();
+            document.querySelectorAll(".puan-satiri").forEach(tr => {
+                const durumUygun = seciliDurum === "hepsi" || tr.dataset.durum === seciliDurum;
+                const metinUygun = tr.textContent.toLowerCase().includes(arama);
+                tr.style.display = (durumUygun && metinUygun) ? "" : "none";
+            });
+        }
+    </script>
+}

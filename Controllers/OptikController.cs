@@ -13,7 +13,7 @@ using System.Text.RegularExpressions;
 namespace SinavBasariAnalizSistemi.Controllers
 {
     [Authorize]
-    public class OptikController : Controller
+    public partial class OptikController : Controller
     {
         private readonly AppDbContext _context;
         private readonly UserManager<ApplicationUser> _userManager;
@@ -128,6 +128,10 @@ namespace SinavBasariAnalizSistemi.Controllers
                 ? await _context.Sinavlar.Include(s => s.Sorular).FirstOrDefaultAsync(s => s.Id == sinavId.Value && s.DersId == id)
                 : await _context.Sinavlar.Include(s => s.Sorular).FirstOrDefaultAsync(s => s.DersId == id && s.Tur == sinavBileseni);
 
+            SinavSekli varsayilanSoruTipi = sinavSekli == SinavSekli.AcikUclu
+                ? SinavSekli.AcikUclu
+                : SinavSekli.CoktanSecmeli;
+
             if (aktifSinav == null)
             {
                 aktifSinav = new Sinav
@@ -146,7 +150,12 @@ namespace SinavBasariAnalizSistemi.Controllers
                 decimal soruPuani = Math.Round(toplamPuan / soruSayisi, 2);
                 for (int i = 1; i <= soruSayisi; i++)
                 {
-                    aktifSinav.Sorular.Add(new Soru { SoruNo = i, Puan = soruPuani });
+                    aktifSinav.Sorular.Add(new Soru
+                    {
+                        SoruNo = i,
+                        Puan = soruPuani,
+                        SoruTipi = varsayilanSoruTipi
+                    });
                 }
 
                 _context.Sinavlar.Add(aktifSinav);
@@ -169,7 +178,13 @@ namespace SinavBasariAnalizSistemi.Controllers
                     aktifSinav.SoruSayisi = soruSayisi;
                     for (int i = 1; i <= soruSayisi; i++)
                     {
-                        _context.Sorular.Add(new Soru { SinavId = aktifSinav.Id, SoruNo = i, Puan = soruPuani });
+                        _context.Sorular.Add(new Soru
+                        {
+                            SinavId = aktifSinav.Id,
+                            SoruNo = i,
+                            Puan = soruPuani,
+                            SoruTipi = varsayilanSoruTipi
+                        });
                     }
                 }
                 else
@@ -177,6 +192,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                     foreach (var s in aktifSinav.Sorular)
                     {
                         s.Puan = soruPuani;
+                        s.SoruTipi = varsayilanSoruTipi;
                     }
                 }
 
@@ -383,6 +399,11 @@ namespace SinavBasariAnalizSistemi.Controllers
                     Aciklama = $"{ders.DersKodu} dersinde '{aktifSinav.Baslik}' ({aktifSinav.Tur} / {aktifSinav.Sekil}) için 1. adım dosya yüklemesi tamamlandı."
                 });
                 await _context.SaveChangesAsync();
+            }
+
+            if (aktifSinav.Sekil == SinavSekli.AcikUclu)
+            {
+                return RedirectToAction("SoruTanimla", "AcikUcluSinav", new { id, sinavId = aktifSinav.Id });
             }
 
             return RedirectToAction(nameof(CevapAnahtari), new { id, sinavId = aktifSinav.Id });
@@ -1079,319 +1100,8 @@ namespace SinavBasariAnalizSistemi.Controllers
             return RedirectToAction(nameof(NotDuzenleme), new { id, sinavId = hedefSinavId });
         }
 
-        // 5. ADIM: ÖĞRENME ÇIKTILARI EŞLEŞTİRME VE BAŞARI ANALİZİ
-        [HttpGet]
-        public async Task<IActionResult> OgrenmeCiktilari(int id, int? sinavId = null)
-        {
-            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+        
 
-            var ders = await _context.Dersler.FindAsync(id);
-            if (ders == null) return NotFound();
-
-            int? aktifSinavId = sinavId ?? await _context.Sinavlar
-                .Where(s => s.DersId == id)
-                .OrderByDescending(s => s.Id)
-                .Select(s => (int?)s.Id)
-                .FirstOrDefaultAsync();
-
-            var sinav = aktifSinavId.HasValue
-                ? await _context.Sinavlar
-                    .Include(s => s.Sorular)
-                    .FirstOrDefaultAsync(s => s.Id == aktifSinavId.Value && s.DersId == id)
-                : null;
-
-            var ogrenmeCiktilari = (await _context.OgrenmeCiktilari
-                .Where(oc => oc.DersId == id && oc.AktifMi)
-                .ToListAsync())
-                .OrderBy(oc =>
-                {
-                    var rakamlar = new string(oc.Kod.Where(char.IsDigit).ToArray());
-                    return int.TryParse(rakamlar, out int siraNo) ? siraNo : int.MaxValue;
-                })
-                .ThenBy(oc => oc.Kod)
-                .ToList();
-
-            var soruIdleri = sinav?.Sorular.Select(s => s.Id).ToList() ?? new List<int>();
-
-            var mevcutEslesmeler = soruIdleri.Count > 0
-                ? await _context.SoruOgrenmeCiktilari
-                    .Where(soc => soruIdleri.Contains(soc.SoruId))
-                    .ToListAsync()
-                : new List<SoruOgrenmeCiktisi>();
-
-            var ogrenciCevaplari = (sinav != null && soruIdleri.Count > 0)
-                ? await _context.OgrenciCevaplar
-                    .Include(oc => oc.Soru)
-                    .Where(oc => oc.OgrenciSinav.SinavId == sinav.Id && soruIdleri.Contains(oc.SoruId))
-                    .ToListAsync()
-                : new List<OgrenciCevap>();
-
-            var ciktiBasariOranlari = new Dictionary<int, decimal>();
-
-            foreach (var cikti in ogrenmeCiktilari)
-            {
-                var iliskiliEslesmeler = mevcutEslesmeler
-                    .Where(m => m.OgrenmeCiktisiId == cikti.Id)
-                    .ToList();
-
-                if (iliskiliEslesmeler.Count == 0)
-                {
-                    ciktiBasariOranlari[cikti.Id] = 0m;
-                    continue;
-                }
-
-                var iliskiliSoruIdleri = iliskiliEslesmeler
-                    .Select(m => m.SoruId)
-                    .Distinct()
-                    .ToList();
-
-                var ilgiliCevaplar = ogrenciCevaplari
-                    .Where(c => iliskiliSoruIdleri.Contains(c.SoruId))
-                    .ToList();
-
-                if (ilgiliCevaplar.Count == 0)
-                {
-                    ciktiBasariOranlari[cikti.Id] = 0m;
-                    continue;
-                }
-
-                decimal toplamAgirlikliOran = 0m;
-                decimal toplamAgirlik = 0m;
-
-                foreach (var cevap in ilgiliCevaplar)
-                {
-                    var eslesme = iliskiliEslesmeler.FirstOrDefault(m => m.SoruId == cevap.SoruId);
-                    decimal agirlik = (eslesme != null && eslesme.KatkiAgirligi > 0m) ? eslesme.KatkiAgirligi : 100m;
-
-                    decimal soruBasariYuzdesi = 0m;
-                    decimal maxPuan = cevap.Soru?.Puan ?? 0m;
-
-                    if (maxPuan > 0m)
-                    {
-                        soruBasariYuzdesi = Math.Clamp((cevap.AlinanPuan / maxPuan) * 100m, 0m, 100m);
-                    }
-                    else if (cevap.DogruMu.HasValue)
-                    {
-                        soruBasariYuzdesi = cevap.DogruMu.Value ? 100m : 0m;
-                    }
-
-                    toplamAgirlikliOran += soruBasariYuzdesi * agirlik;
-                    toplamAgirlik += agirlik;
-                }
-
-                ciktiBasariOranlari[cikti.Id] = toplamAgirlik > 0m
-                    ? Math.Round(toplamAgirlikliOran / toplamAgirlik, 1)
-                    : 0m;
-            }
-
-            var soruSeciliCiktilar = mevcutEslesmeler
-                .GroupBy(m => m.SoruId)
-                .ToDictionary(
-                    g => g.Key,
-                    g => g.OrderByDescending(x => x.BirincilMi).First().OgrenmeCiktisiId
-                );
-
-            var soruEslesmeDetaylari = mevcutEslesmeler
-                .GroupBy(m => m.SoruId)
-                .ToDictionary(
-                    g => g.Key,
-                    g => g.OrderByDescending(x => x.BirincilMi).First()
-                );
-
-            ViewBag.Ders = ders;
-            ViewBag.Sinav = sinav;
-            ViewBag.SinavId = sinav?.Id;
-            ViewBag.OgrenmeCiktilari = ogrenmeCiktilari;
-            ViewBag.CiktiBasariOranlari = ciktiBasariOranlari;
-            ViewBag.SoruSeciliCiktilar = soruSeciliCiktilar;
-            ViewBag.SoruEslesmeDetaylari = soruEslesmeDetaylari;
-
-            return View();
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> YapayZekaIleEslestir(int id, int? sinavId = null)
-        {
-            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
-
-            var ders = await _context.Dersler.FindAsync(id);
-            if (ders == null) return NotFound();
-
-            int? aktifSinavId = sinavId ?? await _context.Sinavlar
-                .Where(s => s.DersId == id)
-                .OrderByDescending(s => s.Id)
-                .Select(s => (int?)s.Id)
-                .FirstOrDefaultAsync();
-
-            if (!aktifSinavId.HasValue)
-            {
-                TempData["Hata"] = "Yapay zekâ eşleştirmesi için sınav kaydı bulunamadı.";
-                return RedirectToAction(nameof(OgrenmeCiktilari), new { id });
-            }
-
-            var sinav = await _context.Sinavlar
-                .Include(s => s.Sorular)
-                .FirstOrDefaultAsync(s => s.Id == aktifSinavId.Value && s.DersId == id);
-
-            var sorular = sinav?.Sorular.OrderBy(s => s.SoruNo).ToList() ?? new List<Soru>();
-            var ogrenmeCiktilari = await _context.OgrenmeCiktilari
-                .Where(oc => oc.DersId == id && oc.AktifMi)
-                .OrderBy(oc => oc.Kod)
-                .ThenBy(oc => oc.Id)
-                .ToListAsync();
-
-            var (oneriler, kullanilanModel, durumMesaji) = await _yapayZekaServisi.EslesmeOnerAsync(
-                ders.DersKodu,
-                ders.DersAdi,
-                sorular,
-                ogrenmeCiktilari);
-
-            if (oneriler.Count == 0)
-            {
-                TempData["Hata"] = durumMesaji;
-                return RedirectToAction(nameof(OgrenmeCiktilari), new { id, sinavId = aktifSinavId.Value });
-            }
-
-            var soruIdleri = sorular.Select(s => s.Id).ToList();
-            var mevcutKayitlar = await _context.SoruOgrenmeCiktilari
-                .Where(soc => soruIdleri.Contains(soc.SoruId))
-                .ToListAsync();
-
-            if (mevcutKayitlar.Count > 0)
-            {
-                _context.SoruOgrenmeCiktilari.RemoveRange(mevcutKayitlar);
-                await _context.SaveChangesAsync();
-            }
-
-            foreach (var oneri in oneriler)
-            {
-                _context.SoruOgrenmeCiktilari.Add(new SoruOgrenmeCiktisi
-                {
-                    SoruId = oneri.SoruId,
-                    OgrenmeCiktisiId = oneri.OgrenmeCiktisiId,
-                    EslesmeKaynagi = EslesmeKaynagi.YapayZeka,
-                    BirincilMi = oneri.BirincilMi,
-                    KatkiAgirligi = oneri.KatkiAgirligi,
-                    AiGerekce = oneri.AiGerekce,
-                    Onaylandi = false
-                });
-            }
-
-            var user = await _userManager.GetUserAsync(User);
-            if (user != null)
-            {
-                _context.DenetimKayitlari.Add(new DenetimKaydi
-                {
-                    KullaniciId = user.Id,
-                    IslemTuru = "YapayZekaOgrenmeCiktisiOnerisi",
-                    Aciklama = $"{ders.DersKodu} - '{sinav?.Baslik}' için model '{kullanilanModel}' üzerinden {oneriler.Count} soru-çıktı önerisi üretildi."
-                });
-            }
-
-            await _context.SaveChangesAsync();
-            TempData["Basari"] = durumMesaji;
-            return RedirectToAction(nameof(OgrenmeCiktilari), new { id, sinavId = aktifSinavId.Value });
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public async Task<IActionResult> OgrenmeCiktilariKaydet(
-            int id,
-            int? sinavId,
-            Dictionary<int, int?>? soruCiktiEslesmeleri,
-            bool sonrakiAdimaGec = false)
-        {
-            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
-
-            int? aktifSinavId = sinavId ?? await _context.Sinavlar
-                .Where(s => s.DersId == id)
-                .OrderByDescending(s => s.Id)
-                .Select(s => (int?)s.Id)
-                .FirstOrDefaultAsync();
-
-            if (!aktifSinavId.HasValue)
-            {
-                TempData["Hata"] = "Öğrenme çıktısı eşleştirmesi için sınav kaydı bulunamadı.";
-                return RedirectToAction(nameof(OgrenmeCiktilari), new { id });
-            }
-
-            var soruIdleri = await _context.Sorular
-                .Where(s => s.SinavId == aktifSinavId.Value)
-                .Select(s => s.Id)
-                .ToListAsync();
-
-            if (soruCiktiEslesmeleri != null && soruIdleri.Count > 0)
-            {
-                // Mevcut kayıtların AI bilgilerini silmeden önce hafızaya al
-                var mevcutKayitlar = await _context.SoruOgrenmeCiktilari
-                    .Where(soc => soruIdleri.Contains(soc.SoruId))
-                    .ToListAsync();
-
-                var oncekiAiSozlugu = mevcutKayitlar
-                    .Where(m => m.EslesmeKaynagi == EslesmeKaynagi.YapayZeka)
-                    .GroupBy(m => m.SoruId)
-                    .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.BirincilMi).First());
-
-                if (mevcutKayitlar.Count > 0)
-                {
-                    _context.SoruOgrenmeCiktilari.RemoveRange(mevcutKayitlar);
-                    await _context.SaveChangesAsync();
-                }
-
-                int aiOnaylananSayisi = 0;
-                int elleDuzenlenenSayisi = 0;
-
-                foreach (var kvp in soruCiktiEslesmeleri)
-                {
-                    int soruId = kvp.Key;
-                    int? secilenCiktiId = kvp.Value;
-
-                    if (secilenCiktiId.HasValue && secilenCiktiId.Value > 0 && soruIdleri.Contains(soruId))
-                    {
-                        if (oncekiAiSozlugu.TryGetValue(soruId, out var oncekiAiOnerisi) &&
-                            oncekiAiOnerisi.OgrenmeCiktisiId == secilenCiktiId.Value)
-                        {
-                            _context.SoruOgrenmeCiktilari.Add(new SoruOgrenmeCiktisi
-                            {
-                                SoruId = soruId,
-                                OgrenmeCiktisiId = secilenCiktiId.Value,
-                                EslesmeKaynagi = EslesmeKaynagi.YapayZeka,
-                                BirincilMi = oncekiAiOnerisi.BirincilMi,
-                                KatkiAgirligi = oncekiAiOnerisi.KatkiAgirligi,
-                                AiGerekce = oncekiAiOnerisi.AiGerekce,
-                                Onaylandi = true
-                            });
-                            aiOnaylananSayisi++;
-                        }
-                        else
-                        {
-                            _context.SoruOgrenmeCiktilari.Add(new SoruOgrenmeCiktisi
-                            {
-                                SoruId = soruId,
-                                OgrenmeCiktisiId = secilenCiktiId.Value,
-                                EslesmeKaynagi = EslesmeKaynagi.Elle,
-                                BirincilMi = true,
-                                KatkiAgirligi = 100m,
-                                Onaylandi = true
-                            });
-                            elleDuzenlenenSayisi++;
-                        }
-                    }
-                }
-
-                await _context.SaveChangesAsync();
-
-                TempData["Basari"] = $"Soru - öğrenme çıktısı eşleştirmeleri kaydedildi ({aiOnaylananSayisi} yapay zekâ önerisi onaylandı, {elleDuzenlenenSayisi} elle düzenlendi).";
-            }
-
-            if (sonrakiAdimaGec)
-            {
-                return RedirectToAction(nameof(AnalizRapor), new { id, sinavId = aktifSinavId });
-            }
-
-            return RedirectToAction(nameof(OgrenmeCiktilari), new { id, sinavId = aktifSinavId });
-        }
         [HttpGet]
         public async Task<IActionResult> AnalizRapor(int id, int? sinavId = null, CancellationToken cancellationToken = default)
         {

@@ -142,23 +142,40 @@ namespace SinavBasariAnalizSistemi.Controllers
                 .ToListAsync();
             ViewBag.Sinavlar = sinavlar;
 
-            var sinavHedefAdimlari = new Dictionary<int, string>();
+            var sinavHedefAdimlari = new Dictionary<int, (string Controller, string Action, string Etiket)>();
             foreach (var s in sinavlar)
             {
                 bool ocEslesmis = await _context.SoruOgrenmeCiktilari
                     .AnyAsync(soc => soc.Soru.SinavId == s.Id);
-                bool puanlanmis = await _context.OgrenciSinavlar
-                    .AnyAsync(os => os.SinavId == s.Id);
-                bool cevapVar = await _context.CevapAnahtarlari
+                bool puanlanmis = await _context.OgrenciCevaplar
+                    .AnyAsync(oc => oc.OgrenciSinav.SinavId == s.Id);
+                bool cevapAnahtariVar = s.CevapAnahtariOnaylandi || await _context.CevapAnahtarlari
                     .AnyAsync(ca => ca.Soru.SinavId == s.Id);
 
-                sinavHedefAdimlari[s.Id] = ocEslesmis ? "AnalizRapor"
-                    : puanlanmis ? "OgrenmeCiktilari"
-                    : cevapVar ? "VeriEslestirme"
-                    : "CevapAnahtari";
+                if (s.Sekil == SinavSekli.AcikUclu)
+                {
+                    bool soruVar = await _context.Sorular.AnyAsync(sr => sr.SinavId == s.Id);
+
+                    if (ocEslesmis)
+                        sinavHedefAdimlari[s.Id] = ("Optik", "AnalizRapor", "6. Adım: Rapor");
+                    else if (puanlanmis)
+                        sinavHedefAdimlari[s.Id] = ("Optik", "OgrenmeCiktilari", "5. Adım: ÖÇ Eşleştir");
+                    else
+                        sinavHedefAdimlari[s.Id] = ("AcikUcluSinav", "SoruTanimla", soruVar ? "3. Adım: Puanlama" : "2. Adım: Sorular");
+                }
+                else
+                {
+                    if (!cevapAnahtariVar)
+                        sinavHedefAdimlari[s.Id] = ("Optik", "CevapAnahtari", "2. Adım: Cevap Anahtarı");
+                    else if (ocEslesmis)
+                        sinavHedefAdimlari[s.Id] = ("Optik", "AnalizRapor", "6. Adım: Rapor");
+                    else if (puanlanmis)
+                        sinavHedefAdimlari[s.Id] = ("Optik", "OgrenmeCiktilari", "5. Adım: ÖÇ Eşleştir");
+                    else
+                        sinavHedefAdimlari[s.Id] = ("Optik", "VeriEslestirme", "3. Adım: Veri Eşleştir");
+                }
             }
             ViewBag.SinavHedefAdimlari = sinavHedefAdimlari;
-
             var mevcutAtamalar = await _context.DersEgitmenler
                 .Where(de => de.DersId == id.Value)
                 .Include(de => de.Kullanici)
@@ -414,6 +431,20 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             ViewBag.IslemYetkiliMi = await DerseIslemYetkiliMiAsync(id);
             return View(rapor);
+        }
+        [HttpGet]
+        public async Task<IActionResult> OgrenciDonemKarneJson(
+            int id,
+            string ogrenciNo,
+            [FromServices] DonemSonuKarneServisi karneServisi,
+            CancellationToken ct = default)
+        {
+            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+
+            var dto = await karneServisi.OgrenciDonemKarnesiGetirAsync(id, ogrenciNo, ct);
+            if (dto == null) return NotFound();
+
+            return Json(dto);
         }
 
         // POST: Dersler/DonemSonuHesapla

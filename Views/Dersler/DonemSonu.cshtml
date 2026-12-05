@@ -5,6 +5,8 @@
 @{
     var trCulture = new CultureInfo("tr-TR");
     bool islemYetkiliMi = ViewBag.IslemYetkiliMi == true;
+    var dusukCiktilar = Model.CiktiOzetleri.Where(c => c.ToplamSoruSayisi > 0 && !c.EsigiGectiMi).OrderBy(c => c.BirlesikBasariOrani).ToList();
+    var olculmeyenCiktilar = Model.CiktiOzetleri.Where(c => c.ToplamSoruSayisi == 0).ToList();
     ViewData["Title"] = $"Dönem Sonu Değerlendirme - {Model.Ders.DersKodu}";
 }
 
@@ -18,6 +20,10 @@
     @@media print {
         .no-print, nav, header, footer {
             display: none !important;
+        }
+
+        .donem-ogrenci-satiri {
+            display: table-row !important;
         }
     }
 </style>
@@ -193,11 +199,76 @@
         </div>
     </div>
 
+    <!-- Dönem Sonu Sürekli İyileştirme (PUKÖ) Değerlendirmesi -->
+    <div class="card border-0 shadow-sm rounded-4 mb-4 bg-white">
+        <div class="card-header bg-white py-3 px-4 d-flex justify-content-between align-items-center">
+            <div>
+                <h6 class="mb-0 fw-bold text-dark">Dönem Sonu Sürekli İyileştirme (PUKÖ) &amp; Akreditasyon Özeti</h6>
+                <small class="text-muted">Vize, Final ve Bütünleme birleşik verilerine dayalı ders iyileştirme bulguları</small>
+            </div>
+            <span class="badge bg-light text-dark border">MÜDEK / Bologna PUKÖ</span>
+        </div>
+        <div class="card-body p-4">
+            <div class="row g-3 small">
+                <div class="col-md-6">
+                    <div class="border-start border-4 @(dusukCiktilar.Any() ? "border-danger" : "border-success") rounded-3 p-3 bg-light h-100">
+                        <div class="fw-bold text-dark mb-1">
+                            @(dusukCiktilar.Any()
+                                ? $"Eşik Altında Kalan {dusukCiktilar.Count} Öğrenme Çıktısı Tespit Edildi"
+                                : "Ölçülen Tüm Öğrenme Çıktıları Başarı Eşiğini Geçti")
+                        </div>
+                        <p class="text-secondary mb-0">
+                            @if (dusukCiktilar.Any())
+                            {
+                                var ilkUc = string.Join(", ", dusukCiktilar.Take(3).Select(x => $"{x.Cikti.Kod} (%{x.BirlesikBasariOrani:0.0})"));
+                                <span>Birleşik başarıda hedefin altında kalan çıktılar: <strong>@ilkUc</strong>. Gelecek dönem ders planında bu kazanımlara yönelik haftalık uygulama saatleri ve ara değerlendirmeler artırılmalıdır.</span>
+                            }
+                            else
+                            {
+                                <span>Dönem sonu birleşik başarı ortalaması <strong>@Model.SinifOrtalamasi.ToString("0.00", trCulture)</strong> ve geçme oranı <strong>%@Model.GecmeOrani.ToString("0.0", trCulture)</strong> olarak gerçekleşmiştir.</span>
+                            }
+                        </p>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="border-start border-4 @(olculmeyenCiktilar.Any() ? "border-warning" : "border-primary") rounded-3 p-3 bg-light h-100">
+                        <div class="fw-bold text-dark mb-1">
+                            @(olculmeyenCiktilar.Any()
+                                ? $"{olculmeyenCiktilar.Count} Öğrenme Çıktısı Dönem Boyunca Ölçülmedi"
+                                : "Dersin Tüm Öğrenme Çıktıları Sınavlarla Kapsandı")
+                        </div>
+                        <p class="text-secondary mb-0">
+                            @if (olculmeyenCiktilar.Any())
+                            {
+                                var kodlar = string.Join(", ", olculmeyenCiktilar.Select(x => x.Cikti.Kod));
+                                <span>Sınav sorularıyla eşleştirilmeyen çıktılar: <strong>@kodlar</strong>. Bu kazanımlar bir sonraki dönem sınav, proje veya ödev rubriklerine dahil edilmelidir.</span>
+                            }
+                            else
+                            {
+                                <span>Bütünleme sınavından yararlanan <strong>@Model.ButunlemeyeGirenSayisi</strong> öğrenci ile birlikte dersin tüm öğrenme çıktıları eksiksiz ölçülmüştür.</span>
+                            }
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Öğrenci Bazlı Dönem Sonu Not Çizelgesi -->
     <div class="card border-0 shadow-sm rounded-4 bg-white">
-        <div class="card-header bg-white py-3 px-4 d-flex justify-content-between align-items-center">
-            <h6 class="mb-0 fw-bold text-dark">Öğrenci Dönem Sonu Başarı Çizelgesi (@Model.OgrenciSonuclari.Count Öğrenci)</h6>
-            <span class="small text-muted">DC: Koşullu Geçer &bull; DD/FD/FF: Kalır</span>
+        <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h6 class="mb-0 fw-bold text-dark">Öğrenci Dönem Sonu Başarı Çizelgesi (@Model.OgrenciSonuclari.Count Öğrenci)</h6>
+                <span class="small text-muted">DC: Koşullu Geçer &bull; DD/FD/FF: Kalır</span>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-3 no-print">
+                <input type="text" id="donemOgrenciAraInput" class="form-control form-control-sm" style="width: 210px;"
+                       placeholder="Öğrenci no veya ad ara..." oninput="donemOgrenciAra()" />
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" id="donemKimlikGizleToggle" onchange="donemKimlikGizle()">
+                    <label class="form-check-label small" for="donemKimlikGizleToggle">Kimlikleri gizle</label>
+                </div>
+            </div>
         </div>
         <div class="table-responsive">
             <table class="table table-sm table-hover align-middle mb-0 small">
@@ -210,7 +281,8 @@
                         <th class="text-end">Bütünleme</th>
                         <th class="text-end">Dönem Sonu</th>
                         <th class="text-center">Harf</th>
-                        <th class="text-center pe-4">Durum</th>
+                        <th class="text-center">Durum</th>
+                        <th class="text-center pe-4 no-print">Detay</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -221,9 +293,9 @@
                         : item.HarfNotu == "DC" ? "bg-warning text-dark"
                         : "bg-danger";
 
-                        <tr>
-                            <td class="ps-4 fw-semibold">@item.Ogrenci.OgrenciNo</td>
-                            <td>@item.Ogrenci.AdSoyad</td>
+                        <tr class="donem-ogrenci-satiri">
+                            <td class="ps-4 fw-semibold donem-kimlik-no">@item.Ogrenci.OgrenciNo</td>
+                            <td class="donem-kimlik-ad">@item.Ogrenci.AdSoyad</td>
                             <td class="text-end">@(item.VizePuan?.ToString("0.00", trCulture) ?? "-")</td>
                             <td class="text-end">@(item.FinalHamPuan?.ToString("0.00", trCulture) ?? "-")</td>
                             <td class="text-end">
@@ -238,7 +310,7 @@
                             </td>
                             <td class="text-end fw-bold text-dark">@item.DonemSonuPuan.ToString("0.00", trCulture)</td>
                             <td class="text-center"><span class="badge @harfRozet px-2">@item.HarfNotu</span></td>
-                            <td class="text-center pe-4">
+                            <td class="text-center">
                                 @if (item.HarfNotu == "DC")
                                 {
                                     <span class="badge bg-warning text-dark px-2">Koşullu Geçti</span>
@@ -252,6 +324,12 @@
                                     <span class="badge bg-danger px-2">Kaldı</span>
                                 }
                             </td>
+                            <td class="text-center pe-4 no-print">
+                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill py-0 px-2"
+                                        onclick="donemKarneAc(@Model.Ders.Id, '@item.Ogrenci.OgrenciNo')">
+                                    Dönem Karnesi
+                                </button>
+                            </td>
                         </tr>
                     }
                 </tbody>
@@ -259,3 +337,114 @@
         </div>
     </div>
 </div>
+
+<!-- Öğrenci Dönem Sonu Karnesi Modalı -->
+<div class="modal fade" id="donemKarneModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header bg-dark text-white">
+                <div>
+                    <h6 class="modal-title fw-bold mb-0" id="donemKarneBaslik">Öğrenci Dönem Sonu Karnesi</h6>
+                    <small class="text-white-50" id="donemKarneAlt">@Model.Ders.DersKodu — @Model.Ders.DersAdi (@Model.Ders.AkademikYil @Model.Ders.Donem)</small>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4" id="donemKarneIcerik">
+                <div class="text-center text-muted py-4">Yükleniyor...</div>
+            </div>
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-sm btn-dark rounded-pill px-3" onclick="donemKarneYazdir()">
+                    Karneyi Yazdır / PDF Al
+                </button>
+                <button type="button" class="btn btn-sm btn-secondary rounded-pill px-3" data-bs-dismiss="modal">Kapat</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        function donemKimlikGizle() {
+            const gizle = document.getElementById("donemKimlikGizleToggle").checked;
+
+            document.querySelectorAll(".donem-kimlik-no").forEach(function (el, idx) {
+                if (!el.dataset.orijinal) el.dataset.orijinal = el.textContent;
+                el.textContent = gizle ? "Öğrenci #" + (idx + 1) : el.dataset.orijinal;
+            });
+
+            document.querySelectorAll(".donem-kimlik-ad").forEach(function (el) {
+                if (!el.dataset.orijinal) el.dataset.orijinal = el.textContent;
+                el.textContent = gizle ? "*** (Gizli)" : el.dataset.orijinal;
+            });
+        }
+
+        function donemOgrenciAra() {
+            const q = document.getElementById("donemOgrenciAraInput").value.toLowerCase().trim();
+            document.querySelectorAll(".donem-ogrenci-satiri").forEach(function (row) {
+                row.style.display = row.textContent.toLowerCase().includes(q) ? "" : "none";
+            });
+        }
+
+        async function donemKarneAc(dersId, ogrenciNo) {
+            const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById("donemKarneModal"));
+            const icerik = document.getElementById("donemKarneIcerik");
+            icerik.innerHTML = '<div class="text-center text-muted py-4">Dönem sonu öğrenci karnesi hazırlanıyor...</div>';
+            modal.show();
+
+            try {
+                const resp = await fetch('/Dersler/OgrenciDonemKarneJson/' + dersId + '?ogrenciNo=' + encodeURIComponent(ogrenciNo));
+                if (!resp.ok) {
+                    icerik.innerHTML = '<div class="alert alert-warning">Bu öğrenci için sınav katılım verisi bulunamadı.</div>';
+                    return;
+                }
+
+                const d = await resp.json();
+                const gizle = document.getElementById("donemKimlikGizleToggle")?.checked;
+                document.getElementById("donemKarneBaslik").textContent = gizle
+                    ? "Öğrenci Dönem Sonu Karnesi (Kimlik Gizli)"
+                    : (d.ogrenciNo + " — " + d.adSoyad);
+
+                let sinavHtml = (d.sinavlar || []).map(function (s) {
+                    return '<tr>' +
+                        '<td class="fw-semibold">' + s.sinavAdi + '</td>' +
+                        '<td class="text-center">' + s.dogruSayisi + ' / ' + s.toplamSoru + '</td>' +
+                        '<td class="text-end fw-bold">' + s.nihaiPuan + '</td>' +
+                        '</tr>';
+                }).join("");
+
+                let ocHtml = (d.ocBasarilari || []).map(function (o) {
+                    return '<div class="mb-2">' +
+                        '<div class="d-flex justify-content-between small">' +
+                        '<span><strong>' + o.kod + ':</strong> ' + o.aciklama + '</span>' +
+                        '<span class="fw-bold ' + (o.gectiMi ? 'text-success' : 'text-danger') + '">%' + o.basariOrani + '</span>' +
+                        '</div>' +
+                        '<div class="progress" style="height:6px;">' +
+                        '<div class="progress-bar ' + (o.gectiMi ? 'bg-success' : 'bg-danger') + '" style="width:' + o.basariOrani + '%"></div>' +
+                        '</div></div>';
+                }).join("");
+
+                icerik.innerHTML =
+                    '<h6 class="fw-bold text-dark mb-2">Sınav Bileşenleri Performansı</h6>' +
+                    '<div class="table-responsive mb-4"><table class="table table-sm table-bordered align-middle small mb-0">' +
+                    '<thead class="table-dark"><tr><th>Sınav Bileşeni</th><th class="text-center">Başarılı Soru</th><th class="text-end">Nihai Puan</th></tr></thead>' +
+                    '<tbody>' + (sinavHtml || '<tr><td colspan="3" class="text-muted text-center">Sınav kaydı yok.</td></tr>') + '</tbody></table></div>' +
+                    '<h6 class="fw-bold text-dark mb-2">Dönem Geneli Öğrenme Çıktısı (ÖÇ) Kazanım Ortalaması</h6>' +
+                    '<div class="p-3 bg-light rounded-3">' + (ocHtml || '<span class="text-muted small">ÖÇ verisi bulunamadı.</span>') + '</div>';
+            } catch (err) {
+                icerik.innerHTML = '<div class="alert alert-danger">Hata oluştu: ' + err + '</div>';
+            }
+        }
+
+        function donemKarneYazdir() {
+            const baslik = document.getElementById("donemKarneBaslik").textContent;
+            const alt = document.getElementById("donemKarneAlt").textContent;
+            const govde = document.getElementById("donemKarneIcerik").innerHTML;
+            const w = window.open("", "_blank");
+            w.document.write('<html><head><title>' + baslik + '<\/title>' +
+                '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">' +
+                '<\/head><body class="p-4"><h4>' + baslik + '<\/h4><p class="text-muted">' + alt + '<\/p>' + govde + '<\/body><\/html>');
+            w.document.close();
+            w.print();
+        }
+    </script>
+}

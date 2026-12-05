@@ -15,11 +15,19 @@ namespace SinavBasariAnalizSistemi.Services
         public bool EsigiGectiMi { get; set; }
     }
 
+    public sealed class SoruOcEtiketi
+    {
+        public string Kod { get; set; } = string.Empty;
+        public decimal KatkiAgirligi { get; set; } = 100m;
+        public bool BirincilMi { get; set; } = true;
+    }
+
     public sealed class SoruAnalizSatiri
     {
         public Soru Soru { get; set; } = null!;
         public SoruOgrenmeCiktisi? Eslesme { get; set; }
         public OgrenmeCiktisi? OgrenmeCiktisi { get; set; }
+        public List<SoruOcEtiketi> OcEtiketleri { get; set; } = new();
         public int DogruSayisi { get; set; }
         public int YanlisSayisi { get; set; }
         public int BosSayisi { get; set; }
@@ -28,6 +36,13 @@ namespace SinavBasariAnalizSistemi.Services
         public double MaddeGucluk { get; set; }
         public double AyirtEdicilik { get; set; }
         public Dictionary<string, int> SikDagilimi { get; set; } = new();
+
+        public bool AcikUcluMu { get; set; }
+        public decimal OrtalamaPuan { get; set; }
+        public decimal EnDusukSoruPuani { get; set; }
+        public decimal EnYuksekSoruPuani { get; set; }
+        public int TamPuanAlanSayisi { get; set; }
+        public int SifirAlanSayisi { get; set; }
     }
 
     public sealed class OrnekKagitSatiri
@@ -39,6 +54,15 @@ namespace SinavBasariAnalizSistemi.Services
         public string HarfNotu { get; set; } = string.Empty;
         public int DogruSayisi { get; set; }
         public int ToplamSoru { get; set; }
+    }
+
+    public sealed class IyilestirmeOnerisiSatiri
+    {
+        public string Oncelik { get; set; } = "Orta";
+        public string Kategori { get; set; } = string.Empty;
+        public string Baslik { get; set; } = string.Empty;
+        public string KanitOzeti { get; set; } = string.Empty;
+        public string AksiyonOnerisi { get; set; } = string.Empty;
     }
 
     public sealed class SinavAnalizRaporVerisi
@@ -63,10 +87,13 @@ namespace SinavBasariAnalizSistemi.Services
         public int AiOnayliSayisi { get; set; }
         public int ElleEslesenSayisi { get; set; }
         public int EslesmeyenSoruSayisi { get; set; }
+        public string AnalizMotoruBilgisi { get; set; } = "Gemini AI";
 
         public List<CiktiOzetSatiri> CiktiOzetleri { get; set; } = new();
         public List<SoruAnalizSatiri> SoruAnalizleri { get; set; } = new();
+        public List<IyilestirmeOnerisiSatiri> IyilestirmeOnerileri { get; set; } = new();
         public List<OgrenciSinav> OgrenciSinavlar { get; set; } = new();
+        public List<Ogrenci> GirmeyenOgrenciler { get; set; } = new();
         public Dictionary<int, int> OgrenciDogruSayilari { get; set; } = new();
         public Dictionary<int, string> OgrenciHarfNotlari { get; set; } = new();
         public List<OrnekKagitSatiri> OrnekKagitlar { get; set; } = new();
@@ -75,10 +102,12 @@ namespace SinavBasariAnalizSistemi.Services
     public class SinavAnalizRaporServisi
     {
         private readonly AppDbContext _context;
+        private readonly IYapayZekaEslesmeServisi _yapayZekaServisi;
 
-        public SinavAnalizRaporServisi(AppDbContext context)
+        public SinavAnalizRaporServisi(AppDbContext context, IYapayZekaEslesmeServisi yapayZekaServisi)
         {
             _context = context;
+            _yapayZekaServisi = yapayZekaServisi;
         }
 
         public async Task<SinavAnalizRaporVerisi?> RaporVerisiHazirlaAsync(
@@ -102,7 +131,6 @@ namespace SinavBasariAnalizSistemi.Services
 
             if (sinav == null) return null;
 
-            // Dekanlık panelinden tanımlanan aktif notlandırma kuralı ve harf notu aralıkları
             var aktifKural = await _context.NotlandirmaKurallari
                 .Include(k => k.Araliklari)
                 .Where(k => k.AktifMi)
@@ -120,8 +148,13 @@ namespace SinavBasariAnalizSistemi.Services
                 .Select(de => de.Kullanici != null ? de.Kullanici.AdSoyad : "")
                 .FirstOrDefaultAsync(cancellationToken) ?? "-";
 
-            int kayitliOgrenciSayisi = await _context.DersOgrenciler
-                .CountAsync(doKayit => doKayit.DersId == dersId, cancellationToken);
+            var kayitliOgrenciler = await _context.DersOgrenciler
+                .Include(doKayit => doKayit.Ogrenci)
+                .Where(doKayit => doKayit.DersId == dersId)
+                .Select(doKayit => doKayit.Ogrenci)
+                .ToListAsync(cancellationToken);
+
+            int kayitliOgrenciSayisi = kayitliOgrenciler.Count;
 
             var ogrenmeCiktilari = (await _context.OgrenmeCiktilari
                 .Where(oc => oc.DersId == dersId && oc.AktifMi)
@@ -151,6 +184,12 @@ namespace SinavBasariAnalizSistemi.Services
                 .OrderByDescending(os => os.NihaiPuan)
                 .ToListAsync(cancellationToken);
 
+            var girenOgrenciIds = ogrenciSinavlar.Select(os => os.OgrenciId).ToHashSet();
+            var girmeyenOgrenciler = kayitliOgrenciler
+                .Where(o => o != null && !girenOgrenciIds.Contains(o.Id))
+                .OrderBy(o => o.OgrenciNo)
+                .ToList();
+
             var ogrenciSinavIdleri = ogrenciSinavlar.Select(os => os.Id).ToList();
 
             var cevaplar = await _context.OgrenciCevaplar
@@ -167,13 +206,17 @@ namespace SinavBasariAnalizSistemi.Services
             var ustGrupIds = ogrenciSinavlar.Take(grupBoyutu).Select(x => x.Id).ToHashSet();
             var altGrupIds = ogrenciSinavlar.TakeLast(grupBoyutu).Select(x => x.Id).ToHashSet();
 
+            var ciktiSozlugu = ogrenmeCiktilari.ToDictionary(o => o.Id);
+
             var soruBasariListesi = sorular.Select(s =>
             {
+                bool acikUcluMu = s.SoruTipi == SinavSekli.AcikUclu;
                 int dogruSayisi = 0;
                 int bosSayisi = 0;
                 int ustDogru = 0;
                 int altDogru = 0;
 
+                var alinanPuanlar = new List<decimal>();
                 var sikSayilari = new Dictionary<string, int>
                 {
                     ["A"] = 0,
@@ -187,14 +230,21 @@ namespace SinavBasariAnalizSistemi.Services
                 {
                     if (cevapSozlugu.TryGetValue((os.Id, s.Id), out var cvp))
                     {
-                        string isaret = (cvp.VerilenSik ?? string.Empty).Trim().ToUpperInvariant();
-                        if (string.IsNullOrEmpty(isaret) || isaret == "-" || isaret == " ")
+                        if (acikUcluMu)
                         {
-                            bosSayisi++;
+                            alinanPuanlar.Add(cvp.AlinanPuan);
                         }
-                        else if (sikSayilari.ContainsKey(isaret))
+                        else
                         {
-                            sikSayilari[isaret]++;
+                            string isaret = (cvp.VerilenSik ?? string.Empty).Trim().ToUpperInvariant();
+                            if (string.IsNullOrEmpty(isaret) || isaret == "-" || isaret == " ")
+                            {
+                                bosSayisi++;
+                            }
+                            else if (sikSayilari.ContainsKey(isaret))
+                            {
+                                sikSayilari[isaret]++;
+                            }
                         }
 
                         if (cvp.DogruMu == true)
@@ -207,37 +257,64 @@ namespace SinavBasariAnalizSistemi.Services
                     else
                     {
                         bosSayisi++;
+                        if (acikUcluMu) alinanPuanlar.Add(0m);
                     }
                 }
 
                 int yanlisSayisi = Math.Max(0, toplamOgrenci - dogruSayisi - bosSayisi);
 
-                double basariOrani = toplamOgrenci > 0
-                    ? Math.Round((double)dogruSayisi / toplamOgrenci * 100.0, 1)
-                    : 0.0;
+                double basariOrani;
+                double maddeGucluk;
 
-                double maddeGucluk = toplamOgrenci > 0
-                    ? Math.Round((double)dogruSayisi / toplamOgrenci, 2)
-                    : 0.0;
+                if (acikUcluMu && toplamOgrenci > 0 && s.Puan > 0)
+                {
+                    decimal ortSoruPuan = alinanPuanlar.Average();
+                    basariOrani = Math.Round((double)(ortSoruPuan / s.Puan) * 100.0, 1);
+                    maddeGucluk = Math.Round((double)(ortSoruPuan / s.Puan), 2);
+                }
+                else
+                {
+                    basariOrani = toplamOgrenci > 0
+                        ? Math.Round((double)dogruSayisi / toplamOgrenci * 100.0, 1)
+                        : 0.0;
+
+                    maddeGucluk = toplamOgrenci > 0
+                        ? Math.Round((double)dogruSayisi / toplamOgrenci, 2)
+                        : 0.0;
+                }
 
                 double ayirtEdicilik = (toplamOgrenci >= 2 && grupBoyutu > 0)
                     ? Math.Round((double)(ustDogru - altDogru) / grupBoyutu, 2)
                     : 0.0;
 
-                var soruEslesme = eslesmeler
+                var soruTumEslesmeler = eslesmeler
                     .Where(e => e.SoruId == s.Id)
                     .OrderByDescending(e => e.BirincilMi)
-                    .FirstOrDefault();
+                    .ThenByDescending(e => e.KatkiAgirligi)
+                    .ToList();
 
-                var ilgiliOc = soruEslesme != null
-                    ? ogrenmeCiktilari.FirstOrDefault(o => o.Id == soruEslesme.OgrenmeCiktisiId)
+                var soruEslesme = soruTumEslesmeler.FirstOrDefault();
+
+                var ilgiliOc = soruEslesme != null && ciktiSozlugu.TryGetValue(soruEslesme.OgrenmeCiktisiId, out var ocObj)
+                    ? ocObj
                     : null;
+
+                var etiketler = soruTumEslesmeler
+                    .Where(e => ciktiSozlugu.ContainsKey(e.OgrenmeCiktisiId))
+                    .Select(e => new SoruOcEtiketi
+                    {
+                        Kod = ciktiSozlugu[e.OgrenmeCiktisiId].Kod,
+                        KatkiAgirligi = e.KatkiAgirligi > 0 ? Math.Round(e.KatkiAgirligi, 0) : 100m,
+                        BirincilMi = e.BirincilMi
+                    })
+                    .ToList();
 
                 return new SoruAnalizSatiri
                 {
                     Soru = s,
                     Eslesme = soruEslesme,
                     OgrenmeCiktisi = ilgiliOc,
+                    OcEtiketleri = etiketler,
                     DogruSayisi = dogruSayisi,
                     YanlisSayisi = yanlisSayisi,
                     BosSayisi = bosSayisi,
@@ -245,33 +322,68 @@ namespace SinavBasariAnalizSistemi.Services
                     BasariOrani = basariOrani,
                     MaddeGucluk = maddeGucluk,
                     AyirtEdicilik = ayirtEdicilik,
-                    SikDagilimi = sikSayilari
+                    SikDagilimi = sikSayilari,
+                    AcikUcluMu = acikUcluMu,
+                    OrtalamaPuan = alinanPuanlar.Count > 0 ? Math.Round(alinanPuanlar.Average(), 2) : 0m,
+                    EnDusukSoruPuani = alinanPuanlar.Count > 0 ? alinanPuanlar.Min() : 0m,
+                    EnYuksekSoruPuani = alinanPuanlar.Count > 0 ? alinanPuanlar.Max() : 0m,
+                    TamPuanAlanSayisi = s.Puan > 0 ? alinanPuanlar.Count(p => p >= s.Puan) : 0,
+                    SifirAlanSayisi = alinanPuanlar.Count(p => p == 0m)
                 };
             }).ToList();
+
+            var soruAnalizSozlugu = soruBasariListesi.ToDictionary(x => x.Soru.Id);
 
             double basariEsigi = 50.0;
 
             var ciktiOzetleri = ogrenmeCiktilari.Select(oc =>
             {
-                var bagliSorular = soruBasariListesi
-                    .Where(x => x.OgrenmeCiktisi != null && x.OgrenmeCiktisi.Id == oc.Id)
+                var iliskiliEslesmeler = eslesmeler
+                    .Where(e => e.OgrenmeCiktisiId == oc.Id && soruAnalizSozlugu.ContainsKey(e.SoruId))
                     .ToList();
 
-                double ortBasari = bagliSorular.Count > 0
-                    ? Math.Round(bagliSorular.Average(x => x.BasariOrani), 1)
+                if (iliskiliEslesmeler.Count == 0)
+                {
+                    return new CiktiOzetSatiri
+                    {
+                        Cikti = oc,
+                        SoruSayisi = 0,
+                        ToplamPuan = 0m,
+                        IliskiliOgrenciSayisi = 0,
+                        BasariOrani = 0.0,
+                        EsigiGectiMi = false
+                    };
+                }
+
+                double agirlikliBasariToplami = 0.0;
+                double agirlikToplami = 0.0;
+                decimal paylasimliToplamPuan = 0m;
+
+                foreach (var esl in iliskiliEslesmeler)
+                {
+                    var sAnaliz = soruAnalizSozlugu[esl.SoruId];
+                    decimal payYuzdesi = esl.KatkiAgirligi > 0m ? esl.KatkiAgirligi : 100m;
+                    double agirlik = (double)payYuzdesi;
+
+                    agirlikliBasariToplami += sAnaliz.BasariOrani * agirlik;
+                    agirlikToplami += agirlik;
+                    paylasimliToplamPuan += Math.Round(sAnaliz.Soru.Puan * (payYuzdesi / 100m), 2);
+                }
+
+                double ortBasari = agirlikToplami > 0.0
+                    ? Math.Round(agirlikliBasariToplami / agirlikToplami, 1)
                     : 0.0;
 
-                decimal toplamOcPuan = bagliSorular.Sum(x => x.Soru.Puan);
                 double esik = oc.BasariEsigi > 0 ? (double)oc.BasariEsigi : basariEsigi;
 
                 return new CiktiOzetSatiri
                 {
                     Cikti = oc,
-                    SoruSayisi = bagliSorular.Count,
-                    ToplamPuan = toplamOcPuan,
-                    IliskiliOgrenciSayisi = bagliSorular.Count > 0 ? toplamOgrenci : 0,
+                    SoruSayisi = iliskiliEslesmeler.Count,
+                    ToplamPuan = Math.Round(paylasimliToplamPuan, 2),
+                    IliskiliOgrenciSayisi = toplamOgrenci,
                     BasariOrani = ortBasari,
-                    EsigiGectiMi = bagliSorular.Count > 0 && ortBasari >= esik
+                    EsigiGectiMi = ortBasari >= esik
                 };
             }).ToList();
 
@@ -346,6 +458,20 @@ namespace SinavBasariAnalizSistemi.Services
                 }
             }
 
+            int eslesmeyenSoruSayisi = sorular.Count(s => eslesmeler.All(e => e.SoruId != s.Id));
+
+            var (iyilestirmeOnerileri, analizMotoru) = await _yapayZekaServisi.IyilestirmeOnerileriUretAsync(
+                ders,
+                sinav,
+                sinifOrtalamasi,
+                standartSapma,
+                gecmeOrani,
+                katilimOrani,
+                eslesmeyenSoruSayisi,
+                ciktiOzetleri,
+                soruBasariListesi,
+                cancellationToken);
+
             return new SinavAnalizRaporVerisi
             {
                 Ders = ders,
@@ -365,10 +491,13 @@ namespace SinavBasariAnalizSistemi.Services
                 HarfNotuDagilimi = harfDagilimi,
                 AiOnayliSayisi = eslesmeler.Count(e => e.EslesmeKaynagi == EslesmeKaynagi.YapayZeka && e.Onaylandi),
                 ElleEslesenSayisi = eslesmeler.Count(e => e.EslesmeKaynagi == EslesmeKaynagi.Elle),
-                EslesmeyenSoruSayisi = sorular.Count(s => eslesmeler.All(e => e.SoruId != s.Id)),
+                EslesmeyenSoruSayisi = eslesmeyenSoruSayisi,
+                AnalizMotoruBilgisi = analizMotoru,
                 CiktiOzetleri = ciktiOzetleri,
                 SoruAnalizleri = soruBasariListesi,
+                IyilestirmeOnerileri = iyilestirmeOnerileri,
                 OgrenciSinavlar = ogrenciSinavlar,
+                GirmeyenOgrenciler = girmeyenOgrenciler,
                 OgrenciDogruSayilari = ogrenciDogruSayilari,
                 OgrenciHarfNotlari = ogrenciHarfNotlari,
                 OrnekKagitlar = ornekKagitlar
@@ -387,7 +516,6 @@ namespace SinavBasariAnalizSistemi.Services
                     return eslesen.HarfNotu.Trim().ToUpperInvariant();
             }
 
-            // Selçuk Üniversitesi varsayılan mutlak değerlendirme skalası
             return puan switch
             {
                 >= 88m => "AA",

@@ -27,6 +27,8 @@ namespace SinavBasariAnalizSistemi
             builder.Services.AddHttpClient<IYapayZekaEslesmeServisi, YapayZekaEslesmeServisi>();
             builder.Services.AddScoped<SinavAnalizRaporServisi>();
             builder.Services.AddScoped<DonemSonuDegerlendirmeServisi>();
+            builder.Services.AddScoped<OgrenciKarneServisi>();
+            builder.Services.AddScoped<DonemSonuKarneServisi>();
             builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
                 .AddEntityFrameworkStores<AppDbContext>()
                 .AddDefaultTokenProviders();
