@@ -7,6 +7,7 @@
     bool islemYetkiliMi = ViewBag.IslemYetkiliMi == true;
     var dusukCiktilar = Model.CiktiOzetleri.Where(c => c.ToplamSoruSayisi > 0 && !c.EsigiGectiMi).OrderBy(c => c.BirlesikBasariOrani).ToList();
     var olculmeyenCiktilar = Model.CiktiOzetleri.Where(c => c.ToplamSoruSayisi == 0).ToList();
+    var karsilastirma = Model.OncekiDonemKarsilastirmasi ?? new OncekiDonemKarsilastirmaVerisi();
     ViewData["Title"] = $"Dönem Sonu Değerlendirme - {Model.Ders.DersKodu}";
 }
 
@@ -49,6 +50,10 @@
             <a asp-action="DonemSonuExcelIndir" asp-route-id="@Model.Ders.Id"
                class="btn btn-sm btn-success rounded-pill px-3 fw-semibold">
                 Dönem Sonu OBS Excel İndir
+            </a>
+            <a asp-action="DonemSonuWordIndir" asp-route-id="@Model.Ders.Id"
+               class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold">
+                Word Rapor İndir
             </a>
             <button type="button" onclick="window.print()" class="btn btn-sm btn-dark rounded-pill px-3">
                 Yazdır / PDF Al
@@ -199,6 +204,102 @@
         </div>
     </div>
 
+    <!-- Önceki Dönemlerle Karşılaştırma & Değişen Çıktı Tanımları -->
+    <div class="card border-0 shadow-sm rounded-4 mb-4 bg-white">
+        <div class="card-header bg-white py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <h6 class="mb-0 fw-bold text-dark">Önceki Dönemlerle Karşılaştırma &amp; Değişen Çıktı Tanımları</h6>
+                <small class="text-muted">Aynı ders kodu için önceki akademik dönem verisi ve öğrenme çıktısı tanım/kapsam farkları</small>
+            </div>
+            <span class="badge bg-light text-dark border">
+                @(karsilastirma.OncekiDonemBulunduMu ? karsilastirma.OncekiDonemEtiketi : "İlk Dönem Kaydı")
+            </span>
+        </div>
+        <div class="card-body p-4">
+            <div class="alert @(karsilastirma.OncekiDonemBulunduMu ? "alert-info" : "alert-secondary") py-2 px-3 small mb-3">
+                @karsilastirma.DurumOzeti
+            </div>
+
+            @if (karsilastirma.OncekiDonemBulunduMu)
+            {
+                <div class="row g-3 mb-3 small">
+                    <div class="col-md-6">
+                        <div class="border rounded-3 p-3 bg-light">
+                            <div class="text-muted">Sınıf Ortalaması Karşılaştırması</div>
+                            <div class="fw-bold text-dark fs-6 mt-1">
+                                Önceki: @(karsilastirma.OncekiSinifOrtalamasi?.ToString("0.00", trCulture) ?? "-")
+                                &rarr; Mevcut: @((karsilastirma.MevcutSinifOrtalamasi ?? 0).ToString("0.00", trCulture))
+                                @if (karsilastirma.OrtalamaFarki.HasValue)
+                                {
+                                    var f = karsilastirma.OrtalamaFarki.Value;
+                                    <span class="badge @(f >= 0 ? "bg-success" : "bg-danger") ms-1">@(f >= 0 ? $"+{f.ToString("0.00", trCulture)}" : f.ToString("0.00", trCulture))</span>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="border rounded-3 p-3 bg-light">
+                            <div class="text-muted">Geçme Oranı Karşılaştırması</div>
+                            <div class="fw-bold text-dark fs-6 mt-1">
+                                Önceki: @(karsilastirma.OncekiGecmeOrani.HasValue ? $"%{karsilastirma.OncekiGecmeOrani.Value.ToString("0.0", trCulture)}" : "-")
+                                &rarr; Mevcut: %@((karsilastirma.MevcutGecmeOrani ?? 0).ToString("0.0", trCulture))
+                                @if (karsilastirma.GecmeOraniFarki.HasValue)
+                                {
+                                    var gf = karsilastirma.GecmeOraniFarki.Value;
+                                    <span class="badge @(gf >= 0 ? "bg-success" : "bg-danger") ms-1">@(gf >= 0 ? $"+{gf.ToString("0.0", trCulture)}%" : $"{gf.ToString("0.0", trCulture)}%")</span>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                @if (karsilastirma.CiktiKarsilastirmalari.Any())
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width: 85px;">Kod</th>
+                                    <th>Mevcut / Önceki Çıktı Tanımı</th>
+                                    <th class="text-center" style="width: 130px;">Durum</th>
+                                    <th class="text-center" style="width: 150px;">Başarı (Önceki &rarr; Bu)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var sat in karsilastirma.CiktiKarsilastirmalari)
+                                {
+                                    string durumRozet = sat.DegisiklikDurumu switch
+                                    {
+                                        "Tanım Değişti" => "bg-warning text-dark",
+                                        "Yeni Eklendi" => "bg-info text-dark",
+                                        "Kaldırıldı" => "bg-danger",
+                                        _ => "bg-light text-dark border"
+                                    };
+                                    <tr>
+                                        <td class="fw-bold text-primary">@sat.Kod</td>
+                                        <td>
+                                            <div>@sat.MevcutAciklama</div>
+                                            @if (sat.DegisiklikDurumu == "Tanım Değişti" && !string.IsNullOrWhiteSpace(sat.OncekiAciklama))
+                                            {
+                                                <div class="text-muted small">Önceki tanım: @sat.OncekiAciklama</div>
+                                            }
+                                        </td>
+                                        <td class="text-center"><span class="badge @durumRozet">@sat.DegisiklikDurumu</span></td>
+                                        <td class="text-center">
+                                            @(sat.OncekiBasariOrani.HasValue ? $"%{sat.OncekiBasariOrani.Value.ToString("0.0", trCulture)}" : "-")
+                                            &rarr;
+                                            @(sat.MevcutBasariOrani.HasValue ? $"%{sat.MevcutBasariOrani.Value.ToString("0.0", trCulture)}" : "-")
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+
     <!-- Dönem Sonu Sürekli İyileştirme (PUKÖ) Değerlendirmesi -->
     <div class="card border-0 shadow-sm rounded-4 mb-4 bg-white">
         <div class="card-header bg-white py-3 px-4 d-flex justify-content-between align-items-center">
@@ -251,6 +352,33 @@
                     </div>
                 </div>
             </div>
+
+            @if (!string.IsNullOrWhiteSpace(ViewBag.SonPukoNotu as string))
+            {
+                <div class="alert alert-info py-2 px-3 small mt-3 mb-0">
+                    <strong>Onaylı Öğretim Elemanı PUKÖ Kararı:</strong> @ViewBag.SonPukoNotu
+                </div>
+            }
+
+            @if (islemYetkiliMi)
+            {
+                <hr class="my-3 no-print" />
+                <form asp-action="DonemSonuPukoKaydet" method="post" class="no-print">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="dersId" value="@Model.Ders.Id" />
+                    <label class="form-label small fw-bold text-dark">
+                        Öğretim Elemanı İyileştirme Kararı (Öneriyi Düzenle veya Kendi Değerlendirmeni Yaz)
+                    </label>
+                    <textarea name="pukoDegerlendirmeNotu" rows="2" class="form-control form-control-sm mb-2"
+                              placeholder="Örn: ÖÇ3 ve ÖÇ6 kazanımları için gelecek dönem haftalık problem çözümü saati artırılacak ve ara quiz eklenecektir.">@(ViewBag.SonPukoNotu ?? "")</textarea>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <small class="text-muted">Kaydedilen karar denetim kaydına ve indirilen Word raporuna işlenir.</small>
+                        <button type="submit" class="btn btn-sm btn-dark rounded-pill px-3">
+                            Değerlendirmeyi Onayla ve Kaydet
+                        </button>
+                    </div>
+                </form>
+            }
         </div>
     </div>
 

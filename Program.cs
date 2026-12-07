@@ -32,7 +32,10 @@ namespace SinavBasariAnalizSistemi
             builder.Services.AddIdentity<ApplicationUser, IdentityRole>()
                 .AddEntityFrameworkStores<AppDbContext>()
                 .AddDefaultTokenProviders();
-
+            builder.Services.AddControllersWithViews(options =>
+            {
+                options.Filters.Add<SinavBasariAnalizSistemi.Services.PasifDonemAdimKilidiFilter>();
+            });
             builder.Services.ConfigureApplicationCookie(options =>
             {
                 options.LoginPath = "/Account/Login";

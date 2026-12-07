@@ -1,11 +1,11 @@
-﻿@model SinavBasariAnalizSistemi.Models.Ders
-@using SinavBasariAnalizSistemi.Models
+﻿@using SinavBasariAnalizSistemi.Models
+@model Ders
 
 @{
     ViewData["Title"] = $"{Model.DersAdi} - Ders Detayı";
-    bool islemYetkiliMi = ViewBag.IslemYetkiliMi == true;
-    bool yardimciYonetebilirMi = ViewBag.YardimciYonetebilirMi == true;
-    int ogrenciSayisi = ViewBag.OgrenciSayisi != null ? (int)ViewBag.OgrenciSayisi : 0;
+    bool islemYetkiliMi = (bool)(ViewBag.IslemYetkiliMi ?? false);
+    bool yardimciYonetebilirMi = (bool)(ViewBag.YardimciYonetebilirMi ?? false);
+    int ogrenciSayisi = (int)(ViewBag.OgrenciSayisi ?? 0);
     var sinavlar = ViewBag.Sinavlar as List<Sinav> ?? new List<Sinav>();
     var sinavHedefAdimlari = ViewBag.SinavHedefAdimlari as Dictionary<int, (string Controller, string Action, string Etiket)>
         ?? new Dictionary<int, (string Controller, string Action, string Etiket)>();
@@ -16,104 +16,113 @@
 <div class="container py-4">
     @if (TempData["Basari"] != null)
     {
-        <div class="alert alert-success py-2 small">@TempData["Basari"]</div>
+        <div class="alert alert-success rounded-3 small">@TempData["Basari"]</div>
     }
     @if (TempData["Hata"] != null)
     {
-        <div class="alert alert-danger py-2 small">@TempData["Hata"]</div>
+        <div class="alert alert-danger rounded-3 small">@TempData["Hata"]</div>
     }
 
-    <!-- Üst Bilgi Kartı -->
-    <div class="card border-0 shadow-sm rounded-4 p-4 mb-4 bg-white">
+    <!-- Üst Ders Bilgi Kartı -->
+    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
             <div>
-                <span class="badge bg-light text-dark border px-3 py-2 rounded-pill fw-bold mb-2">
-                    <i class="fa-solid fa-book-bookmark text-warning me-1"></i> @Model.DersKodu
-                </span>
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <span class="badge bg-warning bg-opacity-25 text-dark px-3 py-2 rounded-pill">
+                        <i class="fa-solid fa-book text-warning me-1"></i> @Model.DersKodu
+                    </span>
+                    @if (!islemYetkiliMi)
+                    {
+                        <span class="badge bg-secondary bg-opacity-10 text-secondary border px-3 py-2 rounded-pill">
+                            <i class="fa-solid fa-lock me-1"></i> Salt Okunur / İzleme Modu
+                        </span>
+                    }
+                </div>
                 <h3 class="fw-bold text-dark mb-1">@Model.DersAdi</h3>
                 <p class="text-muted small mb-0">
                     Akademik Yıl: <strong>@Model.AkademikYil</strong> &bull;
-                    Dönem: <strong>@Model.Donem</strong> &bull;
+                    Dönem: <strong>@(Model.Donem == Donem.Guz ? "Güz" : "Bahar")</strong> &bull;
                     Kayıtlı Öğrenci: <strong>@ogrenciSayisi</strong>
                 </p>
             </div>
+
             <div class="d-flex flex-wrap gap-2">
                 @if (islemYetkiliMi)
                 {
                     <a asp-controller="Optik" asp-action="DosyaYukle" asp-route-id="@Model.Id"
-                       class="btn btn-primary btn-sm px-3 rounded-pill fw-semibold">
-                        <i class="fa-solid fa-plus me-1"></i> Yeni Sınav Oluştur
+                       class="btn btn-primary rounded-pill px-4 fw-semibold">
+                        + Yeni Sınav Oluştur
                     </a>
                     <a asp-action="SinifListesiYukle" asp-route-id="@Model.Id"
-                       class="btn btn-outline-secondary btn-sm px-3 rounded-pill">
+                       class="btn btn-outline-secondary rounded-pill px-3">
                         <i class="fa-solid fa-file-excel me-1"></i> Sınıf Listesi Yükle
                     </a>
-                    <a asp-action="DonemSonu" asp-route-id="@Model.Id"
-                       class="btn btn-warning btn-sm px-3 rounded-pill fw-semibold text-dark">
-                        <i class="fa-solid fa-graduation-cap me-1"></i> Dönem Sonu Değerlendirme
-                    </a>
                 }
-                <a asp-action="Index" class="btn btn-outline-dark btn-sm px-3 rounded-pill">
-                    <i class="fa-solid fa-arrow-left me-1"></i> Derslere Dön
+                <a asp-action="DonemSonu" asp-route-id="@Model.Id"
+                   class="btn btn-warning rounded-pill px-3 fw-semibold text-dark">
+                    <i class="fa-solid fa-graduation-cap me-1"></i> Dönem Sonu Değerlendirme
+                </a>
+                <a asp-action="Index" class="btn btn-outline-secondary rounded-pill px-3">
+                    &larr; Derslere Dön
                 </a>
             </div>
         </div>
     </div>
 
     <div class="row g-4">
-        <!-- Derse Ait Sınavlar -->
+        <!-- Sol Kolon: Derse Ait Sınavlar -->
         <div class="col-lg-8">
-            <div class="card border-0 shadow-sm rounded-4 bg-white">
-                <div class="card-header bg-white py-3 px-4 fw-bold text-dark">
-                    <i class="fa-solid fa-clipboard-list me-2 text-primary"></i>Derse Ait Sınavlar (@sinavlar.Count)
-                </div>
-                <div class="card-body table-responsive p-0">
-                    @if (sinavlar.Any())
-                    {
-                        <table class="table table-hover align-middle mb-0 small">
+            <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+                <h6 class="fw-bold text-dark mb-3">
+                    <i class="fa-solid fa-clipboard-list text-primary me-2"></i>Derse Ait Sınavlar (@sinavlar.Count)
+                </h6>
+
+                @if (sinavlar.Any())
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle small mb-0">
                             <thead class="table-light">
                                 <tr>
-                                    <th class="px-4">Sınav / Bileşen</th>
+                                    <th>Sınav / Bileşen</th>
                                     <th>Tür</th>
                                     <th>Tarih</th>
                                     <th class="text-center">Soru / Puan</th>
-                                    <th class="text-end pe-4">İşlem</th>
+                                    <th class="text-end">İşlem</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                @foreach (var s in sinavlar)
+                                @foreach (var sinav in sinavlar)
                                 {
-                                    var hedef = sinavHedefAdimlari.TryGetValue(s.Id, out var h)
-                                    ? h
-                                    : (s.Sekil == SinavSekli.AcikUclu
-                                    ? ("AcikUcluSinav", "SoruTanimla", "Sürece Git")
-                                    : ("Optik", "CevapAnahtari", "Sürece Git"));
+                                    var hedef = sinavHedefAdimlari.ContainsKey(sinav.Id)
+                                    ? sinavHedefAdimlari[sinav.Id]
+                                    : ("Optik", "AnalizRapor", "6. Adım: Rapor");
 
+                                    string hedefController = islemYetkiliMi ? hedef.Item1 : "Optik";
+                                    string hedefAction = islemYetkiliMi ? hedef.Item2 : "AnalizRapor";
+                                    string hedefEtiket = islemYetkiliMi ? hedef.Item3 : "Rapor & Analiz";
                                     <tr>
-                                        <td class="px-4 fw-semibold text-dark">
-                                            @(string.IsNullOrWhiteSpace(s.Baslik) ? $"{s.Tur} Sınavı" : s.Baslik)
+                                        <td class="fw-semibold text-dark">
+                                            @(string.IsNullOrWhiteSpace(sinav.Baslik) ? $"{sinav.Tur} ({Model.DersKodu})" : sinav.Baslik)
                                         </td>
-                                        <td>@s.Sekil</td>
-                                        <td>@s.Tarih.ToString("dd.MM.yyyy")</td>
-                                        <td class="text-center">@s.SoruSayisi Soru / @s.ToplamPuan Puan</td>
-                                        <td class="text-end pe-4">
+                                        <td>@sinav.Sekil</td>
+                                        <td>@sinav.Tarih.ToString("dd.MM.yyyy")</td>
+                                        <td class="text-center">@sinav.SoruSayisi Soru / @sinav.ToplamPuan.ToString("0.00") Puan</td>
+                                        <td class="text-end">
                                             <div class="d-inline-flex align-items-center gap-1">
-                                                <a asp-controller="@hedef.Item1"
-                                                   asp-action="@hedef.Item2"
+                                                <a asp-controller="@hedefController"
+                                                   asp-action="@hedefAction"
                                                    asp-route-id="@Model.Id"
-                                                   asp-route-sinavId="@s.Id"
-                                                   class="btn btn-sm @(hedef.Item2 == "AnalizRapor" ? "btn-primary" : "btn-outline-primary") rounded-pill px-3">
-                                                    @hedef.Item3
+                                                   asp-route-sinavId="@sinav.Id"
+                                                   class="btn btn-sm @(islemYetkiliMi ? "btn-primary" : "btn-outline-dark") rounded-pill px-3 fw-semibold">
+                                                    @hedefEtiket
                                                 </a>
-
                                                 @if (islemYetkiliMi)
                                                 {
-                                                    <form asp-controller="Optik" asp-action="SinavSil" method="post" class="d-inline">
+                                                    <form asp-controller="Optik" asp-action="SinavSil" asp-route-id="@Model.Id" asp-route-sinavId="@sinav.Id"
+                                                          method="post" class="d-inline m-0"
+                                                          onsubmit="return confirm('Bu sınavı ve tüm verilerini silmek istediğinize emin misiniz?');">
                                                         @Html.AntiForgeryToken()
-                                                        <input type="hidden" name="id" value="@Model.Id" />
-                                                        <input type="hidden" name="sinavId" value="@s.Id" />
-                                                        <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-2"
-                                                                onclick="return confirm('Bu sınav kaydını silmek istediğine emin misin?');">
+                                                        <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-3">
                                                             Sil
                                                         </button>
                                                     </form>
@@ -124,70 +133,76 @@
                                 }
                             </tbody>
                         </table>
-                    }
-                    else
-                    {
-                        <div class="p-4 text-muted small">
-                            Bu ders için henüz oluşturulmuş sınav bulunmuyor. Başlamak için <strong>Yeni Sınav Oluştur</strong> butonunu kullanabilirsin.
-                        </div>
-                    }
-                </div>
-            </div>
-        </div>
-
-        <!-- Ders Eğitmenleri & Yardımcı Atama -->
-        <div class="col-lg-4">
-            <div class="card border-0 shadow-sm rounded-4 bg-white">
-                <div class="card-header bg-white py-3 px-4 fw-bold text-dark">
-                    <i class="fa-solid fa-users me-2 text-success"></i>Ders Eğitmenleri
-                </div>
-                <div class="card-body p-4">
-                    <ul class="list-group list-group-flush mb-3 small">
-                        @foreach (var atama in egitmenAtamalari)
+                    </div>
+                }
+                else
+                {
+                    <div class="text-muted small py-4">
+                        @if (islemYetkiliMi)
                         {
-                            <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
-                                <div>
-                                    <span class="fw-semibold text-dark">@atama.Kullanici?.AdSoyad</span>
-                                    <span class="badge @(atama.YardimciMi ? "bg-info text-dark" : "bg-secondary") ms-1">
-                                        @(atama.YardimciMi ? "Yardımcı" : "Sorumlu")
-                                    </span>
-                                </div>
-
-                                @if (yardimciYonetebilirMi && atama.YardimciMi)
-                                {
-                                    <form asp-action="YardimciKaldir" method="post" class="d-inline">
-                                        @Html.AntiForgeryToken()
-                                        <input type="hidden" name="dersId" value="@Model.Id" />
-                                        <input type="hidden" name="kullaniciId" value="@atama.KullaniciId" />
-                                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2">Kaldır</button>
-                                    </form>
-                                }
-                            </li>
-                        }
-                    </ul>
-
-                    @if (yardimciYonetebilirMi)
-                    {
-                        @if (adayYardimcilar.Any())
-                        {
-                            <form asp-action="YardimciEkle" method="post" class="d-flex gap-2">
-                                @Html.AntiForgeryToken()
-                                <input type="hidden" name="dersId" value="@Model.Id" />
-                                <select name="kullaniciId" class="form-select form-select-sm">
-                                    @foreach (var aday in adayYardimcilar)
-                                    {
-                                        <option value="@aday.Id">@aday.AdSoyad</option>
-                                    }
-                                </select>
-                                <button type="submit" class="btn btn-sm btn-success text-nowrap px-3">Yardımcı Ekle</button>
-                            </form>
+                            <span>Bu ders için henüz oluşturulmuş sınav bulunmuyor. Başlamak için <strong>Yeni Sınav Oluştur</strong> butonunu kullanabilirsiniz.</span>
                         }
                         else
                         {
-                            <div class="text-muted small">Eklenebilecek uygun öğretim elemanı bulunmuyor.</div>
+                            <span>Bu ders için kayıtlı sınav bulunmuyor.</span>
                         }
+                    </div>
+                }
+            </div>
+        </div>
+
+        <!-- Sağ Kolon: Ders Eğitmenleri -->
+        <div class="col-lg-4">
+            <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+                <h6 class="fw-bold text-dark mb-3">
+                    <i class="fa-solid fa-users text-success me-2"></i>Ders Eğitmenleri
+                </h6>
+
+                <ul class="list-group list-group-flush small mb-3">
+                    @foreach (var atama in egitmenAtamalari)
+                    {
+                        <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                            <div>
+                                <span class="fw-semibold text-dark">@atama.Kullanici?.AdSoyad</span>
+                                @if (atama.YardimciMi)
+                                {
+                                    <span class="badge bg-info text-dark ms-1">Yardımcı</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary ms-1">Sorumlu</span>
+                                }
+                            </div>
+
+                            @if (yardimciYonetebilirMi && atama.YardimciMi)
+                            {
+                                <form asp-action="YardimciKaldir" method="post" class="m-0">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="dersId" value="@Model.Id" />
+                                    <input type="hidden" name="kullaniciId" value="@atama.KullaniciId" />
+                                    <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2 rounded-pill">
+                                        Kaldır
+                                    </button>
+                                </form>
+                            }
+                        </li>
                     }
-                </div>
+                </ul>
+
+                @if (yardimciYonetebilirMi && adayYardimcilar.Any())
+                {
+                    <form asp-action="YardimciEkle" method="post" class="d-flex gap-2">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="dersId" value="@Model.Id" />
+                        <select name="kullaniciId" class="form-select form-select-sm">
+                            @foreach (var aday in adayYardimcilar)
+                            {
+                                <option value="@aday.Id">@aday.AdSoyad</option>
+                            }
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-success px-3 text-nowrap">Yardımcı Ekle</button>
+                    </form>
+                }
             </div>
         </div>
     </div>

@@ -145,6 +145,35 @@ namespace SinavBasariAnalizSistemi.Controllers
                 return RedirectToAction(nameof(Index));
             }
 
+            string temizYil = akademikYil.Trim();
+            var mevcut = await _context.AkademikDonemler
+                .FirstOrDefaultAsync(d => d.AkademikYil == temizYil && d.Donem == donem);
+
+            if (mevcut != null)
+            {
+                if (mevcut.ArsivlendiMi)
+                {
+                    TempData["Hata"] = $"{temizYil} {donem} dönemi arşivlenmiştir; tekrar açılamaz veya değiştirilemez.";
+                    return RedirectToAction(nameof(Index));
+                }
+
+                if (aktifYap)
+                {
+                    var oncekiler = await _context.AkademikDonemler.Where(d => d.AktifMi && d.Id != mevcut.Id).ToListAsync();
+                    foreach (var d in oncekiler) d.AktifMi = false;
+                    mevcut.AktifMi = true;
+                    await LogYazAsync("DonemAktiflestirme", $"{temizYil} {donem} dönemi tekrar aktif edildi.");
+                    await _context.SaveChangesAsync();
+                    TempData["Basari"] = $"{temizYil} {donem} dönemi aktif hale getirildi.";
+                }
+                else
+                {
+                    TempData["Hata"] = $"{temizYil} {donem} dönemi zaten tanımlı.";
+                }
+
+                return RedirectToAction(nameof(Index));
+            }
+
             if (aktifYap)
             {
                 var oncekiler = await _context.AkademikDonemler.Where(d => d.AktifMi).ToListAsync();
@@ -153,7 +182,7 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             var yeniDonem = new AkademikDonem
             {
-                AkademikYil = akademikYil.Trim(),
+                AkademikYil = temizYil,
                 Donem = donem,
                 AktifMi = aktifYap,
                 ArsivlendiMi = false,
@@ -181,7 +210,15 @@ namespace SinavBasariAnalizSistemi.Controllers
                 return RedirectToAction(nameof(Index));
             }
 
-            if (islem == "kapat")
+            if (islem == "aktif")
+            {
+                var oncekiler = await _context.AkademikDonemler.Where(d => d.AktifMi && d.Id != id).ToListAsync();
+                foreach (var d in oncekiler) d.AktifMi = false;
+                donem.AktifMi = true;
+                await LogYazAsync("DonemAktiflestirme", $"{donem.AkademikYil} {donem.Donem} dönemi aktif edildi.");
+                TempData["Basari"] = "Dönem aktif hale getirildi.";
+            }
+            else if (islem == "kapat")
             {
                 donem.AktifMi = false;
                 await LogYazAsync("DonemKapatma", $"{donem.AkademikYil} {donem.Donem} dönemi kapatıldı.");
@@ -198,6 +235,7 @@ namespace SinavBasariAnalizSistemi.Controllers
             await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
         }
+
 
         [HttpPost]
         [ValidateAntiForgeryToken]

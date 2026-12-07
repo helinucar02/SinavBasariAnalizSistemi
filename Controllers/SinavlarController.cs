@@ -95,24 +95,13 @@ namespace SinavBasariAnalizSistemi.Controllers
             return View(sinav);
         }
 
-        // GET: Sinavlar/Create (Yalnızca derse atanmış Öğretim Elemanı / Yardımcı)
-        public async Task<IActionResult> Create()
+        // GET: Sinavlar/Create
+        public IActionResult Create(int? dersId)
         {
-            var user = await _userManager.GetUserAsync(User);
-            if (user == null) return RedirectToAction("Login", "Account");
+            if (dersId.HasValue)
+                return RedirectToAction("DosyaYukle", "Optik", new { id = dersId.Value });
 
-            var yetkiliDersler = await _context.DersEgitmenler
-                .Where(de => de.KullaniciId == user.Id)
-                .Include(de => de.Ders)
-                    .ThenInclude(d => d.AkademikDonem)
-                .Where(de => de.Ders.AkademikDonem == null || !de.Ders.AkademikDonem.ArsivlendiMi)
-                .Select(de => de.Ders)
-                .ToListAsync();
-
-            if (!yetkiliDersler.Any()) return Forbid();
-
-            ViewData["DersId"] = new SelectList(yetkiliDersler, "Id", "DersAdi");
-            return View();
+            return RedirectToAction("Index", "Dersler");
         }
 
         // POST: Sinavlar/Create

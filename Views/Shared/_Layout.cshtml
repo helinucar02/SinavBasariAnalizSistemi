@@ -47,16 +47,56 @@
             font-weight: 600;
             color: var(--kurumsal-lacivert);
         }
+
+        .sba-tour-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 43, 70, 0.65);
+            z-index: 1080;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+
+        .sba-tour-card {
+            max-width: 540px;
+            width: 100%;
+            border-radius: 16px;
+            border: none;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+            overflow: hidden;
+        }
+
+        .sba-tour-header {
+            background-color: var(--kurumsal-lacivert);
+            color: #ffffff;
+            padding: 1rem 1.25rem;
+            border-bottom: 3px solid #d4af37;
+        }
     </style>
+    @await RenderSectionAsync("Styles", required: false)
 </head>
 <body>
     @{
-        string rolEtiketi = User.IsInRole("Dekanlik") ? "Dekanlık Yönetimi"
-        : User.IsInRole("BolumBaskani") ? "Bölüm Başkanlığı"
-        : User.IsInRole("OgretimUyesi") ? "Öğretim Elemanı"
-        : User.IsInRole("YardimciOgretimElemani") ? "Yardımcı Öğretim Elemanı"
-        : User.IsInRole("Admin") ? "Sistem Yöneticisi"
+        string aktifRol = User.IsInRole("Dekanlik") ? "Dekanlik"
+        : User.IsInRole("BolumBaskani") ? "BolumBaskani"
+        : User.IsInRole("OgretimUyesi") ? "OgretimUyesi"
+        : User.IsInRole("YardimciOgretimElemani") ? "YardimciOgretimElemani"
+        : User.IsInRole("Admin") ? "Admin"
         : "Yetkisiz";
+
+        string rolEtiketi = aktifRol switch
+        {
+            "Dekanlik" => "Dekanlık Yönetimi",
+            "BolumBaskani" => "Bölüm Başkanlığı",
+            "OgretimUyesi" => "Öğretim Elemanı",
+            "YardimciOgretimElemani" => "Yardımcı Öğretim Elemanı",
+            "Admin" => "Sistem Yöneticisi",
+            _ => "Yetkisiz"
+        };
+
+        string kullaniciAnahtari = (User.Identity?.Name ?? "anonim").ToLowerInvariant();
     }
     <header>
         <nav class="navbar navbar-expand-sm navbar-dark navbar-kurumsal box-shadow mb-4 py-3">
@@ -96,12 +136,20 @@
                     </ul>
 
                     <div class="d-flex align-items-center text-light gap-3">
+                        @if (User.Identity?.IsAuthenticated == true)
+                        {
+                            <button type="button" class="btn btn-warning btn-sm rounded-pill fw-semibold px-3 text-dark"
+                                    onclick="sbaStartTour(true)">
+                                <i class="fa-solid fa-compass me-1"></i> Hızlı Tur
+                            </button>
+                        }
                         <span class="badge bg-warning text-dark px-2 py-2 fw-semibold">@rolEtiketi</span>
                         <span class="badge bg-light text-dark px-3 py-2 fw-normal">
                             <i class="fa-solid fa-user-shield text-primary me-1"></i>
                             <strong>@User.Identity?.Name</strong>
                         </span>
-                        <a class="btn btn-outline-light btn-sm px-3" asp-controller="Account" asp-action="Logout">
+                        <a class="btn btn-outline-light btn-sm px-3" asp-controller="Account" asp-action="Logout"
+                           onclick="sessionStorage.clear();">
                             <i class="fa-solid fa-right-from-bracket me-1"></i> Çıkış Yap
                         </a>
                     </div>
@@ -122,9 +170,166 @@
         </div>
     </footer>
 
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <div id="sbaTourBackdrop" class="sba-tour-backdrop" role="dialog" aria-modal="true" aria-labelledby="sbaTourTitle">
+            <div class="card sba-tour-card bg-white">
+                <div class="sba-tour-header d-flex justify-content-between align-items-center">
+                    <div>
+                        <span class="badge bg-warning text-dark me-2" id="sbaTourRoleBadge">@rolEtiketi</span>
+                        <span class="small text-white-50" id="sbaTourStepCounter">Adım 1 / 1</span>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white" aria-label="Kapat" onclick="sbaCloseTour(true)"></button>
+                </div>
+                <div class="card-body p-4">
+                    <h5 class="fw-bold text-dark mb-2" id="sbaTourTitle">Hızlı Tur</h5>
+                    <p class="text-secondary mb-0" id="sbaTourBody"></p>
+                </div>
+                <div class="card-footer bg-light px-4 py-3 d-flex justify-content-between align-items-center">
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                            id="sbaTourPrevBtn" onclick="sbaPrevStep()">
+                        &larr; Önceki
+                    </button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-link text-muted text-decoration-none"
+                                onclick="sbaCloseTour(true)">
+                            Atla
+                        </button>
+                        <button type="button" class="btn btn-sm btn-primary rounded-pill px-4 fw-semibold"
+                                id="sbaTourNextBtn" onclick="sbaNextStep()">
+                            İleri &rarr;
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
+
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <script>
+            (function () {
+                const role = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(aktifRol));
+                const userKey = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(kullaniciAnahtari));
+                const storageKey = "sba_tour_seen_" + userKey + "_" + role;
+
+                const roleTours = {
+                    Dekanlik: [
+                        {
+                            title: "Akademik Dönem ve Arşiv Yönetimi",
+                            body: "Akademik yıl ve güz/bahar dönemlerini açabilir, aktif dönemi belirleyebilir ve geçmiş dönemleri salt okunur olarak arşivleyebilirsiniz."
+                        },
+                        {
+                            title: "Bölüm, Not Skalası ve Denetim İzleri",
+                            body: "Bölümleri ve bölüm başkanlarını tanımlayabilir, Selçuk Üniversitesi mutlak değerlendirme aralıklarını yönetebilir ve denetim/hata kayıtlarını izleyebilirsiniz."
+                        }
+                    ],
+                    BolumBaskani: [
+                        {
+                            title: "Bologna Aktarımı ve Onay Akışı",
+                            body: "Bologna ekranından dersleri ve öğrenme çıktılarını (ÖÇ) önizleyip karşılaştırarak onaylayabilir ve aktif dönem derslerini güncelleyebilirsiniz."
+                        },
+                        {
+                            title: "Eğitmen Atamaları ve Bölüm Takibi",
+                            body: "Derslere sorumlu veya yardımcı öğretim elemanı atayabilir, kullanıcı rollerini yönetebilir ve bölüm geneli sınav/ÖÇ ilerlemesini takip edebilirsiniz."
+                        }
+                    ],
+                    YardimciOgretimElemani: [
+                        {
+                            title: "Atanmış Derslerde Sınav ve Puanlama",
+                            body: "Yetkili olduğunuz aktif dönem derslerinde sınav oluşturabilir, optik/soru dosyalarını işleyebilir ve açık uçlu/karma puanlamaya katılabilirsiniz."
+                        },
+                        {
+                            title: "ÖÇ Eşleştirme ve Rapor İnceleme",
+                            body: "Öğrenme çıktısı eşleştirmelerini inceleyebilir, analiz raporlarını görüntüleyebilir ve ilgili çıktıları dışa aktarabilirsiniz."
+                        }
+                    ],
+                    OgretimUyesi: [
+                        {
+                            title: "6 Adımlı Sınav ve Karma Değerlendirme Süreci",
+                            body: "Sınav oluşturma, çoklu kitapçık (A/B/C) optik yükleme, veri eşleştirme, gerekçeli not düzenleme ve karma sınav açık uçlu puanlama adımlarını sırayla yönetebilirsiniz."
+                        },
+                        {
+                            title: "Yapay Zekâ ÖÇ Eşleştirme, Analiz ve Dönem Sonu",
+                            body: "Gemini API veya yerel Türkçe NLP yedeğiyle ÖÇ eşleştirme önerilerini onaylayabilir, madde güçlüğü (p) ve ayırt edicilik (r) analizlerini inceleyip dönem sonu PUKÖ raporlarını indirebilirsiniz."
+                        }
+                    ],
+                    Admin: [
+                        {
+                            title: "Sistem ve Rol Yönetimi",
+                            body: "Tüm bölümleri, akademik dönemleri, kullanıcı rollerini ve sistem genelindeki denetim kayıtlarını yönetebilirsiniz."
+                        }
+                    ]
+                };
+
+                const steps = roleTours[role] || roleTours.OgretimUyesi;
+                let currentIndex = 0;
+
+                function renderStep() {
+                    const step = steps[currentIndex];
+                    document.getElementById("sbaTourTitle").textContent = step.title;
+                    document.getElementById("sbaTourBody").textContent = step.body;
+                    document.getElementById("sbaTourStepCounter").textContent = "Adım " + (currentIndex + 1) + " / " + steps.length;
+
+                    const prevBtn = document.getElementById("sbaTourPrevBtn");
+                    const nextBtn = document.getElementById("sbaTourNextBtn");
+                    prevBtn.disabled = currentIndex === 0;
+                    nextBtn.textContent = currentIndex === steps.length - 1 ? "Tamamla" : "İleri →";
+                }
+
+                window.sbaStartTour = function (forceRestart) {
+                    if (!forceRestart && sessionStorage.getItem(storageKey) === "1") {
+                        return;
+                    }
+                    currentIndex = 0;
+                    renderStep();
+                    const backdrop = document.getElementById("sbaTourBackdrop");
+                    if (backdrop) {
+                        backdrop.style.display = "flex";
+                    }
+                };
+
+                window.sbaCloseTour = function (markSeen) {
+                    if (markSeen) {
+                        sessionStorage.setItem(storageKey, "1");
+                    }
+                    const backdrop = document.getElementById("sbaTourBackdrop");
+                    if (backdrop) {
+                        backdrop.style.display = "none";
+                    }
+                };
+
+                window.sbaNextStep = function () {
+                    if (currentIndex < steps.length - 1) {
+                        currentIndex++;
+                        renderStep();
+                    } else {
+                        window.sbaCloseTour(true);
+                    }
+                };
+
+                window.sbaPrevStep = function () {
+                    if (currentIndex > 0) {
+                        currentIndex--;
+                        renderStep();
+                    }
+                };
+
+                document.addEventListener("DOMContentLoaded", function () {
+                    if (sessionStorage.getItem(storageKey) !== "1") {
+                        setTimeout(function () {
+                            window.sbaStartTour(false);
+                        }, 400);
+                    }
+                });
+            })();
+        </script>
+    }
+
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

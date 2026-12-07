@@ -28,6 +28,31 @@ namespace SinavBasariAnalizSistemi.Services
         public bool EsigiGectiMi { get; set; }
     }
 
+    public sealed class OncekiDonemOcKarsilastirmaSatiri
+    {
+        public string Kod { get; set; } = string.Empty;
+        public string MevcutAciklama { get; set; } = string.Empty;
+        public string? OncekiAciklama { get; set; }
+        public double? MevcutBasariOrani { get; set; }
+        public double? OncekiBasariOrani { get; set; }
+        public double? FarkPuani { get; set; }
+        public string DegisiklikDurumu { get; set; } = "Sabit";
+    }
+
+    public sealed class OncekiDonemKarsilastirmaVerisi
+    {
+        public bool OncekiDonemBulunduMu { get; set; }
+        public string OncekiDonemEtiketi { get; set; } = string.Empty;
+        public string DurumOzeti { get; set; } = string.Empty;
+        public double? OncekiSinifOrtalamasi { get; set; }
+        public double? MevcutSinifOrtalamasi { get; set; }
+        public double? OrtalamaFarki { get; set; }
+        public double? OncekiGecmeOrani { get; set; }
+        public double? MevcutGecmeOrani { get; set; }
+        public double? GecmeOraniFarki { get; set; }
+        public List<OncekiDonemOcKarsilastirmaSatiri> CiktiKarsilastirmalari { get; set; } = new();
+    }
+
     public sealed class DonemSonuRaporVerisi
     {
         public Ders Ders { get; set; } = null!;
@@ -36,6 +61,7 @@ namespace SinavBasariAnalizSistemi.Services
         public List<OgrenciDonemSatiri> OgrenciSonuclari { get; set; } = new();
         public List<DonemCiktiOzetSatiri> CiktiOzetleri { get; set; } = new();
         public Dictionary<string, int> HarfNotuDagilimi { get; set; } = new();
+        public OncekiDonemKarsilastirmaVerisi OncekiDonemKarsilastirmasi { get; set; } = new();
 
         public double SinifOrtalamasi { get; set; }
         public double Medyan { get; set; }
@@ -122,6 +148,7 @@ namespace SinavBasariAnalizSistemi.Services
         {
             var ders = await _context.Dersler
                 .Include(d => d.Bolum)
+                .Include(d => d.AkademikDonem)
                 .FirstOrDefaultAsync(d => d.Id == dersId, cancellationToken);
             if (ders == null) return null;
 
@@ -144,7 +171,6 @@ namespace SinavBasariAnalizSistemi.Services
                 .Where(os => sinavIdleri.Contains(os.SinavId))
                 .ToListAsync(cancellationToken);
 
-            // Derse kayıtlı öğrenciler + sınava girmiş tüm öğrenciler
             var kayitliOgrenciler = await _context.DersOgrenciler
                 .Include(doKayit => doKayit.Ogrenci)
                 .Where(doKayit => doKayit.DersId == dersId)
@@ -243,11 +269,9 @@ namespace SinavBasariAnalizSistemi.Services
                 await _context.SaveChangesAsync(cancellationToken);
             }
 
-            // Dönem Sonu Birleşik Öğrenme Çıktısı (ÖÇ) Başarısı
             var ciktiOzetleri = await BirlesikOcHesaplaAsync(
                 dersId, sinavlar, vizeOran, finalOran, butunlemeGecer, cancellationToken);
 
-            // İstatistikler
             var puanlar = satirlar.Select(s => (double)s.DonemSonuPuan).OrderBy(x => x).ToList();
             double ort = puanlar.Count > 0 ? Math.Round(puanlar.Average(), 2) : 0.0;
             double medyan = 0.0;
@@ -269,6 +293,9 @@ namespace SinavBasariAnalizSistemi.Services
             int gecenSayisi = satirlar.Count(s => s.GectiMi);
             double gecmeOrani = satirlar.Count > 0 ? Math.Round((double)gecenSayisi / satirlar.Count * 100.0, 1) : 0.0;
 
+            var oncekiKarsilastirma = await OncekiDonemKarsilastirAsync(
+                ders, ort, gecmeOrani, ciktiOzetleri, cancellationToken);
+
             return new DonemSonuRaporVerisi
             {
                 Ders = ders,
@@ -277,11 +304,155 @@ namespace SinavBasariAnalizSistemi.Services
                 OgrenciSonuclari = satirlar.OrderByDescending(s => s.DonemSonuPuan).ToList(),
                 CiktiOzetleri = ciktiOzetleri,
                 HarfNotuDagilimi = harfDagilimi,
+                OncekiDonemKarsilastirmasi = oncekiKarsilastirma,
                 SinifOrtalamasi = ort,
                 Medyan = medyan,
                 StandartSapma = stdSapma,
                 GecmeOrani = gecmeOrani,
                 ButunlemeyeGirenSayisi = satirlar.Count(s => s.ButunlemeKullanildiMi)
+            };
+        }
+
+        private async Task<OncekiDonemKarsilastirmaVerisi> OncekiDonemKarsilastirAsync(
+            Ders mevcutDers,
+            double mevcutOrtalama,
+            double mevcutGecmeOrani,
+            List<DonemCiktiOzetSatiri> mevcutCiktilar,
+            CancellationToken cancellationToken)
+        {
+            var oncekiDers = await _context.Dersler
+                .Include(d => d.AkademikDonem)
+                .Where(d => d.Id != mevcutDers.Id
+                    && d.DersKodu == mevcutDers.DersKodu
+                    && d.Id < mevcutDers.Id)
+                .OrderByDescending(d => d.AkademikDonemId)
+                .ThenByDescending(d => d.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (oncekiDers == null)
+            {
+                return new OncekiDonemKarsilastirmaVerisi
+                {
+                    OncekiDonemBulunduMu = false,
+                    MevcutSinifOrtalamasi = mevcutOrtalama,
+                    MevcutGecmeOrani = mevcutGecmeOrani,
+                    DurumOzeti = $"{mevcutDers.DersKodu} dersi için sistemde kayıtlı önceki dönem verisi bulunmamaktadır. Bu dönem ilk baz çizgisi olarak değerlendirilmiştir; yeni dönem kaydı eklendiğinde otomatik karşılaştırma ve çıktı fark analizi yapılacaktır."
+                };
+            }
+
+            var oncekiDegerlendirmeler = await _context.DonemDegerlendirmeler
+                .Where(dd => dd.DersId == oncekiDers.Id)
+                .ToListAsync(cancellationToken);
+
+            double? oncekiOrt = null;
+            double? oncekiGecme = null;
+            if (oncekiDegerlendirmeler.Count > 0)
+            {
+                oncekiOrt = Math.Round(oncekiDegerlendirmeler.Average(x => (double)x.DonemSonuPuan), 2);
+                int gecen = oncekiDegerlendirmeler.Count(x =>
+                    x.HarfNotu is "AA" or "BA" or "BB" or "CB" or "CC" or "DC");
+                oncekiGecme = Math.Round((double)gecen / oncekiDegerlendirmeler.Count * 100.0, 1);
+            }
+
+            var oncekiCiktilar = await _context.OgrenmeCiktilari
+                .Where(oc => oc.DersId == oncekiDers.Id && oc.AktifMi)
+                .ToListAsync(cancellationToken);
+
+            var oncekiSinavIds = await _context.Sinavlar
+                .Where(s => s.DersId == oncekiDers.Id)
+                .Select(s => s.Id)
+                .ToListAsync(cancellationToken);
+
+            var oncekiSoruIds = await _context.Sorular
+                .Where(s => oncekiSinavIds.Contains(s.SinavId))
+                .Select(s => s.Id)
+                .ToListAsync(cancellationToken);
+
+            var oncekiEslesmeler = await _context.SoruOgrenmeCiktilari
+                .Where(soc => oncekiSoruIds.Contains(soc.SoruId))
+                .ToListAsync(cancellationToken);
+
+            var oncekiCevaplar = await _context.OgrenciCevaplar
+                .Where(c => oncekiSoruIds.Contains(c.SoruId))
+                .ToListAsync(cancellationToken);
+
+            var oncekiBasariSozlugu = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            foreach (var oc in oncekiCiktilar)
+            {
+                var soruSet = oncekiEslesmeler
+                    .Where(e => e.OgrenmeCiktisiId == oc.Id)
+                    .Select(e => e.SoruId)
+                    .ToHashSet();
+                var ilgiliCevaplar = oncekiCevaplar.Where(c => soruSet.Contains(c.SoruId)).ToList();
+                if (ilgiliCevaplar.Count > 0)
+                {
+                    oncekiBasariSozlugu[oc.Kod.Trim()] = Math.Round(
+                        (double)ilgiliCevaplar.Count(c => c.DogruMu == true) / ilgiliCevaplar.Count * 100.0, 1);
+                }
+            }
+
+            var karsilastirmaSatirlari = new List<OncekiDonemOcKarsilastirmaSatiri>();
+            var tumKodlar = mevcutCiktilar.Select(c => c.Cikti.Kod.Trim())
+                .Union(oncekiCiktilar.Select(o => o.Kod.Trim()), StringComparer.OrdinalIgnoreCase)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            foreach (var kod in tumKodlar)
+            {
+                var mevcutSatir = mevcutCiktilar.FirstOrDefault(c => string.Equals(c.Cikti.Kod.Trim(), kod, StringComparison.OrdinalIgnoreCase));
+                var oncekiSatir = oncekiCiktilar.FirstOrDefault(o => string.Equals(o.Kod.Trim(), kod, StringComparison.OrdinalIgnoreCase));
+
+                string durum = "Sabit";
+                if (mevcutSatir != null && oncekiSatir == null)
+                {
+                    durum = "Yeni Eklendi";
+                }
+                else if (mevcutSatir == null && oncekiSatir != null)
+                {
+                    durum = "Kaldırıldı";
+                }
+                else if (mevcutSatir != null && oncekiSatir != null &&
+                         !string.Equals(mevcutSatir.Cikti.Aciklama.Trim(), oncekiSatir.Aciklama.Trim(), StringComparison.Ordinal))
+                {
+                    durum = "Tanım Değişti";
+                }
+
+                double? mBasari = mevcutSatir != null ? mevcutSatir.BirlesikBasariOrani : null;
+                double? oBasari = oncekiBasariSozlugu.TryGetValue(kod, out var ob) ? ob : null;
+                double? fark = (mBasari.HasValue && oBasari.HasValue)
+                    ? Math.Round(mBasari.Value - oBasari.Value, 1)
+                    : null;
+
+                karsilastirmaSatirlari.Add(new OncekiDonemOcKarsilastirmaSatiri
+                {
+                    Kod = kod,
+                    MevcutAciklama = mevcutSatir?.Cikti.Aciklama ?? "-",
+                    OncekiAciklama = oncekiSatir?.Aciklama,
+                    MevcutBasariOrani = mBasari,
+                    OncekiBasariOrani = oBasari,
+                    FarkPuani = fark,
+                    DegisiklikDurumu = durum
+                });
+            }
+
+            string oncekiEtiket = oncekiDers.AkademikDonem != null
+                ? $"{oncekiDers.AkademikDonem.AkademikYil} {oncekiDers.AkademikDonem.Donem} ({oncekiDers.DersAdi})"
+                : $"{oncekiDers.AkademikYil} ({oncekiDers.DersAdi})";
+
+            int degisenSayisi = karsilastirmaSatirlari.Count(x => x.DegisiklikDurumu != "Sabit");
+
+            return new OncekiDonemKarsilastirmaVerisi
+            {
+                OncekiDonemBulunduMu = true,
+                OncekiDonemEtiketi = oncekiEtiket,
+                OncekiSinifOrtalamasi = oncekiOrt,
+                MevcutSinifOrtalamasi = mevcutOrtalama,
+                OrtalamaFarki = oncekiOrt.HasValue ? Math.Round(mevcutOrtalama - oncekiOrt.Value, 2) : null,
+                OncekiGecmeOrani = oncekiGecme,
+                MevcutGecmeOrani = mevcutGecmeOrani,
+                GecmeOraniFarki = oncekiGecme.HasValue ? Math.Round(mevcutGecmeOrani - oncekiGecme.Value, 1) : null,
+                CiktiKarsilastirmalari = karsilastirmaSatirlari,
+                DurumOzeti = $"{oncekiEtiket} ile karşılaştırıldı ({degisenSayisi} öğrenme çıktısında tanım/kapsam değişikliği tespit edildi)."
             };
         }
 
@@ -320,7 +491,6 @@ namespace SinavBasariAnalizSistemi.Services
             var finalIds = sinavlar.Where(s => s.Tur == SinavTuru.Final).Select(s => s.Id).ToHashSet();
             var butIds = sinavlar.Where(s => s.Tur == SinavTuru.Butunleme).Select(s => s.Id).ToHashSet();
 
-            // Bütünleme varsa ve final yerine geçiyorsa final ÖÇ hesabında bütünleme sorularını da dahil et
             var etkinFinalSinavIds = (butunlemeGecer && butIds.Any())
                 ? finalIds.Union(butIds).ToHashSet()
                 : finalIds;

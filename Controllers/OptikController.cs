@@ -617,6 +617,11 @@ namespace SinavBasariAnalizSistemi.Controllers
                 var soru = sorularSirali.FirstOrDefault(s => s.SoruNo == i);
                 if (soru == null) continue;
 
+                if (sinav.Sekil == SinavSekli.Karma &&
+                    Enum.TryParse<SinavSekli>(Request.Form[$"SoruTipi_{i}"], true, out var secilenSoruTipi))
+                {
+                    soru.SoruTipi = secilenSoruTipi;
+                }
                 bool iptalMi = Request.Form[$"Iptal_{i}"].ToString().Contains("true", StringComparison.OrdinalIgnoreCase);
                 soru.IptalEdildiMi = iptalMi;
                 soru.CokluDogruSik = cokluSikAktif;
@@ -673,7 +678,7 @@ namespace SinavBasariAnalizSistemi.Controllers
 
                 foreach (var soru in sorularSirali)
                 {
-                    if (soru.IptalEdildiMi) continue;
+                    if (soru.IptalEdildiMi || soru.SoruTipi == SinavSekli.AcikUclu) continue;
 
                     string anahtarKey = $"{kitapcik}_{soru.Id}";
                     if (!anahtarSozlugu.TryGetValue(anahtarKey, out string? dogruSiklar) || string.IsNullOrEmpty(dogruSiklar))
@@ -970,7 +975,26 @@ namespace SinavBasariAnalizSistemi.Controllers
         public async Task<IActionResult> VeriEslestirmeIlerle(int id, int? sinavId = null)
         {
             if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
-            return RedirectToAction(nameof(NotDuzenleme), new { id, sinavId });
+
+            int? hedefSinavId = sinavId ?? await _context.Sinavlar
+                .Where(s => s.DersId == id)
+                .OrderByDescending(s => s.Id)
+                .Select(s => (int?)s.Id)
+                .FirstOrDefaultAsync();
+
+            if (hedefSinavId.HasValue)
+            {
+                var sinav = await _context.Sinavlar
+                    .Include(s => s.Sorular)
+                    .FirstOrDefaultAsync(s => s.Id == hedefSinavId.Value && s.DersId == id);
+
+                if (sinav != null && sinav.Sekil == SinavSekli.Karma && sinav.Sorular.Any(sr => sr.SoruTipi == SinavSekli.AcikUclu))
+                {
+                    return RedirectToAction("Puanlama", "AcikUcluSinav", new { id, sinavId = sinav.Id });
+                }
+            }
+
+            return RedirectToAction(nameof(NotDuzenleme), new { id, sinavId = hedefSinavId });
         }
 
         // 4. ADIM: NOT DÜZENLEME VE NİHAİ PUANLAR (GET)
@@ -1100,12 +1124,25 @@ namespace SinavBasariAnalizSistemi.Controllers
             return RedirectToAction(nameof(NotDuzenleme), new { id, sinavId = hedefSinavId });
         }
 
-        
 
+        private async Task<bool> DerseGoruntulemeYetkiliMiAsync(int dersId)
+        {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null) return false;
+
+            if (User.IsInRole("Dekanlik") || User.IsInRole("Admin")) return true;
+
+            var ders = await _context.Dersler.FindAsync(dersId);
+            if (ders == null) return false;
+
+            if (User.IsInRole("BolumBaskani") && ders.BolumId == user.BolumId) return true;
+
+            return await _context.DersEgitmenler.AnyAsync(de => de.DersId == dersId && de.KullaniciId == user.Id);
+        }
         [HttpGet]
         public async Task<IActionResult> AnalizRapor(int id, int? sinavId = null, CancellationToken cancellationToken = default)
         {
-            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+            if (!await DerseGoruntulemeYetkiliMiAsync(id)) return Forbid();
 
             var rapor = await _raporServisi.RaporVerisiHazirlaAsync(id, sinavId, cancellationToken);
             if (rapor == null)
@@ -1120,7 +1157,7 @@ namespace SinavBasariAnalizSistemi.Controllers
         [HttpGet]
         public async Task<IActionResult> SinifListesiExcelIndir(int id, int? sinavId = null, CancellationToken cancellationToken = default)
         {
-            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+            if (!await DerseGoruntulemeYetkiliMiAsync(id)) return Forbid();
 
             var dosya = await _raporServisi.ObsSinifListesiXlsxOlusturAsync(id, sinavId, cancellationToken);
             if (dosya == null)

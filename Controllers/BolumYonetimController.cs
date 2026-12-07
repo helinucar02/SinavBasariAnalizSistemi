@@ -573,7 +573,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                             .Select(td => td.Groups[1].Value)
                             .ToList();
 
-                        if (hucreler.Count < 3)
+                        if (hucreler.Count < 4)
                             continue;
 
                         string kod = Temizle(hucreler[0]).Replace(" ", "").ToUpperInvariant();
@@ -591,7 +591,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                             RegexOptions.IgnoreCase);
                         string hashId = hashMatch.Success ? hashMatch.Groups[1].Value.Trim() : string.Empty;
 
-                        string aktsMetni = Temizle(hucreler[2]).Replace(",", ".");
+                        string aktsMetni = Temizle(hucreler[3]).Replace(",", ".");
                         int akts = int.TryParse(aktsMetni, NumberStyles.Any, CultureInfo.InvariantCulture, out int parsedAkts) && parsedAkts > 0
                             ? parsedAkts
                             : 5;

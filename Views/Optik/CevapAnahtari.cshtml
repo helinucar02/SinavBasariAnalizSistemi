@@ -10,6 +10,7 @@
     int kitapcikSayisi = sinav?.KitapcikSayisi ?? 1;
     decimal toplamPuan = sinav?.ToplamPuan ?? 100m;
     decimal varsayilanSoruPuani = soruSayisi > 0 ? Math.Round(toplamPuan / soruSayisi, 2) : 4m;
+    bool karmaMi = sinav?.Sekil == SinavSekli.Karma;
     var kitapcikHarfleri = Enumerable.Range(0, Math.Max(1, kitapcikSayisi))
         .Select(i => ((char)('A' + i)).ToString())
         .ToList();
@@ -122,6 +123,13 @@
         <div class="alert alert-success py-2 px-3 small rounded-3 shadow-sm">@TempData["Basari"]</div>
     }
 
+    @if (karmaMi)
+    {
+        <div class="alert alert-info py-2 px-3 small rounded-3 shadow-sm">
+            <strong>Karma Sınav Modu:</strong> Çoktan seçmeli soruların doğru şıklarını işaretleyin; açık uçlu olacak soruların tipini <strong>Açık Uçlu</strong> seçin (puanları 3. adımdan sonra açık uçlu puanlama ekranından girilecektir).
+        </div>
+    }
+
     <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
         <div class="sba-header-bar py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div>
@@ -224,13 +232,14 @@
                                 string kayitliCevap = mevcutAnahtarlar.ContainsKey(key) ? mevcutAnahtarlar[key] : "";
                                 decimal soruPuan = soruKaydi?.Puan ?? varsayilanSoruPuani;
                                 bool iptalMi = soruKaydi?.IptalEdildiMi ?? false;
+                                bool soruAcikUcluMu = karmaMi && soruKaydi?.SoruTipi == SinavSekli.AcikUclu;
 
                                 <div class="border rounded-3 p-3 mb-2 bg-light d-flex flex-wrap justify-content-between align-items-center gap-2 soru-satiri"
                                      data-soru-no="@i">
                                     <div class="d-flex flex-wrap align-items-center gap-3">
                                         <span class="fw-bold text-dark small" style="width: 65px;">Soru @i</span>
                                         <input type="hidden" name="Cevap_@(kitapcik)_@(i)" id="input_@(kitapcik)_@(i)" value="@kayitliCevap" />
-                                        <div class="d-flex gap-2 sik-grubu">
+                                        <div class="d-flex gap-2 sik-grubu @(soruAcikUcluMu ? "d-none" : "")" id="sikGrubu_@(kitapcik)_@i">
                                             @foreach (var harf in new[] { "A", "B", "C", "D", "E" })
                                             {
                                                 bool seciliMi = kayitliCevap.Contains(harf);
@@ -242,11 +251,23 @@
                                                 </button>
                                             }
                                         </div>
+                                        <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle px-3 py-2 @(soruAcikUcluMu ? "" : "d-none")"
+                                              id="acikUcluBilgi_@(kitapcik)_@i">
+                                            Açık Uçlu Soru (Puanlama 3. Adım Sonrasında Yapılır)
+                                        </span>
                                     </div>
 
                                     <div class="d-flex align-items-center gap-3">
                                         @if (kitapcik == "A")
                                         {
+                                            @if (karmaMi)
+                                            {
+                                                <select name="SoruTipi_@i" id="soruTipi_@i" class="form-select form-select-sm fw-semibold" style="width: 155px;"
+                                                        onchange="soruTipiDegistir(@i, this.value)">
+                                                    <option value="CoktanSecmeli" selected="@(!soruAcikUcluMu)">Çoktan Seçmeli</option>
+                                                    <option value="AcikUclu" selected="@(soruAcikUcluMu)">Açık Uçlu</option>
+                                                </select>
+                                            }
                                             <div class="d-inline-flex align-items-center gap-1">
                                                 <input class="form-check-input iptal-check mt-0" type="checkbox" name="Iptal_@i" value="true"
                                                        id="iptal_@i" checked="@iptalMi" onchange="puanlariYenidenHesapla()" />
@@ -294,6 +315,16 @@
 <script>
     const toplamSinavPuani = @toplamPuan.ToString(System.Globalization.CultureInfo.InvariantCulture);
     const toplamSoruSayisi = @soruSayisi;
+
+    function soruTipiDegistir(soruNo, tip) {
+        const acikUcluMu = tip === 'AcikUclu';
+        document.querySelectorAll(`[id^="sikGrubu_"][id$="_${soruNo}"]`).forEach(el => {
+            el.classList.toggle('d-none', acikUcluMu);
+        });
+        document.querySelectorAll(`[id^="acikUcluBilgi_"][id$="_${soruNo}"]`).forEach(el => {
+            el.classList.toggle('d-none', !acikUcluMu);
+        });
+    }
 
     function toggleManuelGiris(kitapcik) {
         const checkbox = document.getElementById('manuelGiris_' + kitapcik);
@@ -351,6 +382,9 @@
 
         soruSatirlari.forEach((satir, idx) => {
             const soruNo = idx + 1;
+            const tipSelect = document.getElementById('soruTipi_' + soruNo);
+            if (tipSelect && tipSelect.value === 'AcikUclu') return;
+
             const grup = satir.querySelector('.sik-grubu');
             grup.querySelectorAll('.sik-btn').forEach(btn => {
                 btn.classList.remove('btn-warning', 'text-dark', 'shadow-sm');
@@ -451,6 +485,7 @@
             ortakPuanlariYansit(i);
         }
     }
+
     document.addEventListener("DOMContentLoaded", function () {
         for (let i = 1; i <= toplamSoruSayisi; i++) {
             ortakPuanlariYansit(i);
