@@ -58,6 +58,3 @@ Identity girişi (ApplicationUser dönüştürülecek), ÖÇ eşleştirme, harf 
 - Tekrarlanabilir yüklemede (`RemoveRange`) silinip yeniden oluşturulan satırlarda elle yapılacak düzenlemeler sıfırlanır. Eklerken satırı silmek yerine güncelleme mantığı kurulmalı.
 - C#'ta tip güvenliği nedeniyle int değerler enum'a doğrudan atanamaz, explicit cast (açık dönüşüm) gerekir: `(OgretimTuru)1`.
 - `IDE0290` (Primary Constructor) uyarısı kırmızı hata değildir, sadece tavsiyedir. Klasik Dependency Injection (DI) yapısı korunarak görmezden gelinebilir.
-
-## 10. Hocaya sorulacaklar
-Vizede AI gerekli mi?, gerçek optik örnek dosyası, boş/çift işaret yazımı, iki kitapçıkta anahtar satırları, soru metni girişi (AI eşleştirmesi için), ÖÇ'lerin Bologna'dan çekilmesi beklentisi.

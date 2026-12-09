@@ -152,7 +152,7 @@
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 p-3 mb-4 rounded-3 bg-light border">
                     <div class="d-flex flex-wrap align-items-center gap-4">
                         <div class="form-check mb-0">
-                            <input class="form-check-input" type="checkbox" name="DinamikPuan" value="true" checked id="dinamikPuan" onchange="puanlariYenidenHesapla()" />
+                            <input class="form-check-input" type="checkbox" name="DinamikPuan" value="true" checked id="dinamikPuan" onchange="tumKitapcikPuanlariniHesapla()" />
                             <label class="form-check-label fw-bold small text-dark" for="dinamikPuan">
                                 Puanları Eşit/Dinamik Dağıt (@toplamPuan puan)
                             </label>
@@ -166,7 +166,7 @@
                         </div>
                     </div>
                     <span class="small text-muted">
-                        İptal edilen sorular puan dağılımından otomatik düşülür.
+                        Her kitapçıkta farklı sıradaki soruları bağımsız olarak iptal edebilirsiniz.
                     </span>
                 </div>
 
@@ -229,10 +229,12 @@
                             {
                                 var soruKaydi = sorular.FirstOrDefault(s => s.SoruNo == i);
                                 string key = $"{kitapcik}_{i}";
-                                string kayitliCevap = mevcutAnahtarlar.ContainsKey(key) ? mevcutAnahtarlar[key] : "";
-                                decimal soruPuan = soruKaydi?.Puan ?? varsayilanSoruPuani;
-                                bool iptalMi = soruKaydi?.IptalEdildiMi ?? false;
+                                string hamKayit = mevcutAnahtarlar.ContainsKey(key) ? mevcutAnahtarlar[key] : "";
+                                bool iptalMi = hamKayit == "IPTAL" || (kitapcik == "A" && (soruKaydi?.IptalEdildiMi ?? false));
+                                string kayitliCevap = iptalMi ? "" : hamKayit;
+                                decimal soruPuan = iptalMi ? 0m : (soruKaydi?.Puan ?? varsayilanSoruPuani);
                                 bool soruAcikUcluMu = karmaMi && soruKaydi?.SoruTipi == SinavSekli.AcikUclu;
+                                bool anaKitapcikMi = kitapcik == "A";
 
                                 <div class="border rounded-3 p-3 mb-2 bg-light d-flex flex-wrap justify-content-between align-items-center gap-2 soru-satiri"
                                      data-soru-no="@i">
@@ -258,38 +260,44 @@
                                     </div>
 
                                     <div class="d-flex align-items-center gap-3">
-                                        @if (kitapcik == "A")
+                                        @if (karmaMi)
                                         {
-                                            @if (karmaMi)
-                                            {
-                                                <select name="SoruTipi_@i" id="soruTipi_@i" class="form-select form-select-sm fw-semibold" style="width: 155px;"
-                                                        onchange="soruTipiDegistir(@i, this.value)">
-                                                    <option value="CoktanSecmeli" selected="@(!soruAcikUcluMu)">Çoktan Seçmeli</option>
-                                                    <option value="AcikUclu" selected="@(soruAcikUcluMu)">Açık Uçlu</option>
-                                                </select>
-                                            }
-                                            <div class="d-inline-flex align-items-center gap-1">
-                                                <input class="form-check-input iptal-check mt-0" type="checkbox" name="Iptal_@i" value="true"
-                                                       id="iptal_@i" checked="@iptalMi" onchange="puanlariYenidenHesapla()" />
-                                                <label class="small text-danger fw-semibold mb-0" for="iptal_@i">İptal</label>
-                                            </div>
-                                            <div class="d-flex align-items-center gap-1">
-                                                <span class="text-muted small">Puan:</span>
-                                                <input type="number" name="Puan_@i" id="puan_@i" value="@soruPuan.ToString(System.Globalization.CultureInfo.InvariantCulture)"
-                                                       step="0.25" min="0" max="@toplamPuan" oninput="ortakPuanlariYansit(@i)"
-                                                       class="form-control form-control-sm text-center fw-bold puan-input" style="width: 75px;" />
-                                            </div>
+                                            <select @(anaKitapcikMi ? $"name=SoruTipi_{i}" : "")
+                                                    id="soruTipi_@(kitapcik)_@i"
+                                                    class="form-select form-select-sm fw-semibold soru-tipi-select"
+                                                    data-soru-no="@i"
+                                                    style="width: 155px;"
+                                                    onchange="soruTipiDegistir(@i, this.value)">
+                                                <option value="CoktanSecmeli" selected="@(!soruAcikUcluMu)">Çoktan Seçmeli</option>
+                                                <option value="AcikUclu" selected="@(soruAcikUcluMu)">Açık Uçlu</option>
+                                            </select>
                                         }
-                                        else
-                                        {
-                                            <span class="badge bg-danger bg-opacity-10 text-danger @(iptalMi ? "" : "d-none")" id="iptalBadge_@(kitapcik)_@i">İptal</span>
-                                            <div class="d-flex align-items-center gap-1">
-                                                <span class="text-muted small">Puan:</span>
-                                                <span class="badge bg-light text-dark border fw-bold px-2 py-1" id="puanGoster_@(kitapcik)_@i">
-                                                    @soruPuan.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
-                                                </span>
-                                            </div>
-                                        }
+                                        <div class="d-inline-flex align-items-center gap-1">
+                                            <input class="form-check-input iptal-check mt-0"
+                                                   type="checkbox"
+                                                   name="Iptal_@(kitapcik)_@i"
+                                                   value="true"
+                                                   id="iptal_@(kitapcik)_@i"
+                                                   data-kitapcik="@kitapcik"
+                                                   data-soru-no="@i"
+                                                   checked="@iptalMi"
+                                                   onchange="kitapcikPuanlariniHesapla('@kitapcik')" />
+                                            <label class="small text-danger fw-semibold mb-0" for="iptal_@(kitapcik)_@i">İptal</label>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-1">
+                                            <span class="text-muted small">Puan:</span>
+                                            <input type="number"
+                                                   name="Puan_@(kitapcik)_@i"
+                                                   id="puan_@(kitapcik)_@i"
+                                                   data-kitapcik="@kitapcik"
+                                                   data-soru-no="@i"
+                                                   value="@soruPuan.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+                                                   step="0.01"
+                                                   min="0"
+                                                   max="@toplamPuan"
+                                                   class="form-control form-control-sm text-center fw-bold puan-input"
+                                                   style="width: 75px;" />
+                                        </div>
                                     </div>
                                 </div>
                             }
@@ -315,9 +323,13 @@
 <script>
     const toplamSinavPuani = @toplamPuan.ToString(System.Globalization.CultureInfo.InvariantCulture);
     const toplamSoruSayisi = @soruSayisi;
+    const kitapcikListesi = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(kitapcikHarfleri));
 
     function soruTipiDegistir(soruNo, tip) {
         const acikUcluMu = tip === 'AcikUclu';
+        document.querySelectorAll(`.soru-tipi-select[data-soru-no="${soruNo}"]`).forEach(sel => {
+            sel.value = tip;
+        });
         document.querySelectorAll(`[id^="sikGrubu_"][id$="_${soruNo}"]`).forEach(el => {
             el.classList.toggle('d-none', acikUcluMu);
         });
@@ -382,7 +394,7 @@
 
         soruSatirlari.forEach((satir, idx) => {
             const soruNo = idx + 1;
-            const tipSelect = document.getElementById('soruTipi_' + soruNo);
+            const tipSelect = document.getElementById('soruTipi_' + kitapcik + '_' + soruNo);
             if (tipSelect && tipSelect.value === 'AcikUclu') return;
 
             const grup = satir.querySelector('.sik-grubu');
@@ -435,34 +447,17 @@
         }
     }
 
-    function ortakPuanlariYansit(soruNo) {
-        const puanInput = document.getElementById('puan_' + soruNo);
-        const iptalCheck = document.getElementById('iptal_' + soruNo);
-        if (!puanInput) return;
-
-        const deger = parseFloat(puanInput.value || '0').toFixed(2);
-        const iptalMi = !!(iptalCheck && iptalCheck.checked);
-
-        document.querySelectorAll(`[id^="puanGoster_"][id$="_${soruNo}"]`).forEach(el => {
-            el.textContent = deger;
-        });
-
-        document.querySelectorAll(`[id^="iptalBadge_"][id$="_${soruNo}"]`).forEach(el => {
-            el.classList.toggle('d-none', !iptalMi);
-        });
-    }
-
-    function puanlariYenidenHesapla() {
+    function kitapcikPuanlariniHesapla(kitapcik) {
         const dinamik = document.getElementById('dinamikPuan').checked;
         let aktifSoruSayisi = 0;
 
         for (let i = 1; i <= toplamSoruSayisi; i++) {
-            const iptal = document.getElementById('iptal_' + i)?.checked;
-            const puanInput = document.getElementById('puan_' + i);
+            const iptal = document.getElementById(`iptal_${kitapcik}_${i}`)?.checked;
+            const puanInput = document.getElementById(`puan_${kitapcik}_${i}`);
             if (!puanInput) continue;
 
             if (iptal) {
-                puanInput.value = '0';
+                puanInput.value = '0.00';
                 puanInput.readOnly = true;
             } else {
                 puanInput.readOnly = false;
@@ -473,22 +468,20 @@
         if (dinamik && aktifSoruSayisi > 0) {
             const birimPuan = (toplamSinavPuani / aktifSoruSayisi).toFixed(2);
             for (let i = 1; i <= toplamSoruSayisi; i++) {
-                const iptal = document.getElementById('iptal_' + i)?.checked;
-                const puanInput = document.getElementById('puan_' + i);
+                const iptal = document.getElementById(`iptal_${kitapcik}_${i}`)?.checked;
+                const puanInput = document.getElementById(`puan_${kitapcik}_${i}`);
                 if (puanInput && !iptal) {
                     puanInput.value = birimPuan;
                 }
             }
         }
+    }
 
-        for (let i = 1; i <= toplamSoruSayisi; i++) {
-            ortakPuanlariYansit(i);
-        }
+    function tumKitapcikPuanlariniHesapla() {
+        kitapcikListesi.forEach(k => kitapcikPuanlariniHesapla(k));
     }
 
     document.addEventListener("DOMContentLoaded", function () {
-        for (let i = 1; i <= toplamSoruSayisi; i++) {
-            ortakPuanlariYansit(i);
-        }
+        tumKitapcikPuanlariniHesapla();
     });
 </script>

@@ -552,7 +552,6 @@ namespace SinavBasariAnalizSistemi.Controllers
             ViewBag.OptikSatirlar = optikSatirlar;
             return View("CevapAnahtari");
         }
-
         // 2. ADIM: CEVAP ANAHTARI KAYDETME VE PUANLAMA (POST)
         [HttpPost]
         [ValidateAntiForgeryToken]
@@ -587,6 +586,7 @@ namespace SinavBasariAnalizSistemi.Controllers
             int soruSayisi = sinav.SoruSayisi > 0 ? sinav.SoruSayisi : 25;
             int kitapcikSayisi = Math.Max(1, sinav.KitapcikSayisi);
             bool cokluSikAktif = Request.Form["CokluSik"].ToString().Contains("true", StringComparison.OrdinalIgnoreCase);
+            bool dinamikPuanAktif = Request.Form["DinamikPuan"].ToString().Contains("true", StringComparison.OrdinalIgnoreCase);
 
             var sorularSirali = sinav.Sorular.OrderBy(s => s.SoruNo).ToList();
             if (sorularSirali.Count != soruSayisi)
@@ -611,6 +611,7 @@ namespace SinavBasariAnalizSistemi.Controllers
             }
 
             var anahtarSozlugu = new Dictionary<string, string>();
+            var kitapcikIptalSozlugu = new Dictionary<string, bool>();
 
             for (int i = 1; i <= soruSayisi; i++)
             {
@@ -622,16 +623,13 @@ namespace SinavBasariAnalizSistemi.Controllers
                 {
                     soru.SoruTipi = secilenSoruTipi;
                 }
-                bool iptalMi = Request.Form[$"Iptal_{i}"].ToString().Contains("true", StringComparison.OrdinalIgnoreCase);
-                soru.IptalEdildiMi = iptalMi;
+
+                bool aKitapcikIptal = Request.Form[$"Iptal_A_{i}"].ToString().Contains("true", StringComparison.OrdinalIgnoreCase);
+                soru.IptalEdildiMi = aKitapcikIptal;
                 soru.CokluDogruSik = cokluSikAktif;
 
-                if (iptalMi)
-                {
-                    soru.Puan = 0m;
-                }
-                else if (decimal.TryParse(
-                    Request.Form[$"Puan_{i}"].ToString().Replace(",", "."),
+                if (decimal.TryParse(
+                    Request.Form[$"Puan_A_{i}"].ToString().Replace(",", "."),
                     NumberStyles.Any,
                     CultureInfo.InvariantCulture,
                     out decimal girilenPuan) && girilenPuan >= 0)
@@ -642,10 +640,14 @@ namespace SinavBasariAnalizSistemi.Controllers
                 for (int k = 0; k < kitapcikSayisi; k++)
                 {
                     string kitapcikHarf = ((char)('A' + k)).ToString();
+                    bool buKitapciktaIptal = Request.Form[$"Iptal_{kitapcikHarf}_{i}"].ToString().Contains("true", StringComparison.OrdinalIgnoreCase);
+                    kitapcikIptalSozlugu[$"{kitapcikHarf}_{soru.Id}"] = buKitapciktaIptal;
+
                     string rawCevap = Request.Form[$"Cevap_{kitapcikHarf}_{i}"].ToString().Trim().ToUpper();
                     string temizCevap = new string(rawCevap.Where(c => c is >= 'A' and <= 'E').Distinct().OrderBy(c => c).ToArray());
+                    string kayitDegeri = buKitapciktaIptal ? "IPTAL" : temizCevap;
 
-                    anahtarSozlugu[$"{kitapcikHarf}_{soru.Id}"] = temizCevap;
+                    anahtarSozlugu[$"{kitapcikHarf}_{soru.Id}"] = kayitDegeri;
 
                     var mevcutKayit = soru.CevapAnahtarlari.FirstOrDefault(ca => ca.Kitapcik == kitapcikHarf);
                     if (mevcutKayit == null)
@@ -654,12 +656,12 @@ namespace SinavBasariAnalizSistemi.Controllers
                         {
                             SoruId = soru.Id,
                             Kitapcik = kitapcikHarf,
-                            DogruSiklar = temizCevap
+                            DogruSiklar = kayitDegeri
                         });
                     }
                     else
                     {
-                        mevcutKayit.DogruSiklar = temizCevap;
+                        mevcutKayit.DogruSiklar = kayitDegeri;
                     }
                 }
             }
@@ -676,9 +678,18 @@ namespace SinavBasariAnalizSistemi.Controllers
                 string kitapcik = string.IsNullOrWhiteSpace(os.Kitapcik) ? "A" : os.Kitapcik.Trim().ToUpper();
                 decimal toplamHamPuan = 0m;
 
+                // Bu kitapçıktaki aktif (iptal edilmemiş) soru sayısını hesapla
+                int aktifSoruSayisiBuKitapcik = sorularSirali.Count(s =>
+                    !(kitapcikIptalSozlugu.TryGetValue($"{kitapcik}_{s.Id}", out bool ipt) && ipt));
+
+                decimal dinamikBirimPuan = (dinamikPuanAktif && aktifSoruSayisiBuKitapcik > 0)
+                    ? Math.Round(sinav.ToplamPuan / aktifSoruSayisiBuKitapcik, 4)
+                    : 0m;
+
                 foreach (var soru in sorularSirali)
                 {
-                    if (soru.IptalEdildiMi || soru.SoruTipi == SinavSekli.AcikUclu) continue;
+                    bool buKitapciktaIptal = kitapcikIptalSozlugu.TryGetValue($"{kitapcik}_{soru.Id}", out bool iptalDurumu) && iptalDurumu;
+                    if (buKitapciktaIptal || soru.SoruTipi == SinavSekli.AcikUclu) continue;
 
                     string anahtarKey = $"{kitapcik}_{soru.Id}";
                     if (!anahtarSozlugu.TryGetValue(anahtarKey, out string? dogruSiklar) || string.IsNullOrEmpty(dogruSiklar))
@@ -686,13 +697,17 @@ namespace SinavBasariAnalizSistemi.Controllers
                         anahtarSozlugu.TryGetValue($"A_{soru.Id}", out dogruSiklar);
                     }
 
+                    if (dogruSiklar == "IPTAL") continue;
+
+                    decimal soruPuani = dinamikPuanAktif ? dinamikBirimPuan : soru.Puan;
+
                     var ogrenciCevap = os.OgrenciCevaplari.FirstOrDefault(oc => oc.SoruId == soru.Id);
                     if (ogrenciCevap != null && !string.IsNullOrWhiteSpace(ogrenciCevap.VerilenSik) && !string.IsNullOrEmpty(dogruSiklar))
                     {
                         string verilen = ogrenciCevap.VerilenSik.Trim().ToUpper();
                         bool dogruMu = dogruSiklar.Contains(verilen);
                         ogrenciCevap.DogruMu = dogruMu;
-                        ogrenciCevap.AlinanPuan = dogruMu ? soru.Puan : 0m;
+                        ogrenciCevap.AlinanPuan = dogruMu ? Math.Round(soruPuani, 2) : 0m;
                         toplamHamPuan += ogrenciCevap.AlinanPuan;
                     }
                 }

@@ -220,48 +220,112 @@
                 const roleTours = {
                     Dekanlik: [
                         {
-                            title: "Akademik Dönem ve Arşiv Yönetimi",
-                            body: "Akademik yıl ve güz/bahar dönemlerini açabilir, aktif dönemi belirleyebilir ve geçmiş dönemleri salt okunur olarak arşivleyebilirsiniz."
+                            title: "1. Akademik Dönem ve Arşiv Yönetimi",
+                            body: "Dekanlık Paneli üzerinden yeni akademik yıl ve Güz/Bahar dönemlerini açabilir, aktif dönemi belirleyebilir ve tamamlanan dönemleri salt okunur olarak arşivleyebilirsiniz."
                         },
                         {
-                            title: "Bölüm, Not Skalası ve Denetim İzleri",
-                            body: "Bölümleri ve bölüm başkanlarını tanımlayabilir, Selçuk Üniversitesi mutlak değerlendirme aralıklarını yönetebilir ve denetim/hata kayıtlarını izleyebilirsiniz."
+                            title: "2. Bölüm Tanımlama ve Bölüm Başkanı Atama",
+                            body: "Fakülte bünyesindeki bölümleri oluşturabilir ve her bölüm için yetkili Bölüm Başkanı atamalarını yönetebilirsiniz."
+                        },
+                        {
+                            title: "3. Mutlak Not Skalası ve Sınav Kuralları",
+                            body: "Selçuk Üniversitesi Teknoloji Fakültesi mutlak değerlendirme harf aralıklarını (AA–FF) ve varsayılan Vize/Final ağırlıklarını sürümleyerek güncelleyebilirsiniz."
+                        },
+                        {
+                            title: "4. Optik Form Şablonları",
+                            body: "Kod değişikliği gerektirmeden fakülte genelinde kullanılacak yeni optik okuyucu şablonlarını (öğrenci no, kitapçık ve cevap sütun aralıkları) tanımlayabilirsiniz."
+                        },
+                        {
+                            title: "5. Fakülte Raporları ve Denetim İzleri",
+                            body: "Tüm bölümlerin ders başarı istatistiklerini salt okunur izleyebilir, kritik işlem ve hata kayıtlarını denetim günlüğünden takip edebilirsiniz."
                         }
                     ],
                     BolumBaskani: [
                         {
-                            title: "Bologna Aktarımı ve Onay Akışı",
-                            body: "Bologna ekranından dersleri ve öğrenme çıktılarını (ÖÇ) önizleyip karşılaştırarak onaylayabilir ve aktif dönem derslerini güncelleyebilirsiniz."
+                            title: "1. Bologna'dan Ders ve ÖÇ Aktarımı",
+                            body: "Bölüm Yönetimi sekmesinden Bologna bilgi paketindeki dersleri ve öğrenme çıktılarını (ÖÇ) canlı çekip mevcut dönemle karşılaştırarak onaylayabilirsiniz."
                         },
                         {
-                            title: "Eğitmen Atamaları ve Bölüm Takibi",
-                            body: "Derslere sorumlu veya yardımcı öğretim elemanı atayabilir, kullanıcı rollerini yönetebilir ve bölüm geneli sınav/ÖÇ ilerlemesini takip edebilirsiniz."
+                            title: "2. Öğretim Elemanı Atamaları",
+                            body: "Aktif dönemdeki derslere sorumlu veya yardımcı öğretim elemanı atayabilir, gerektiğinde yetkileri güncelleyebilirsiniz."
+                        },
+                        {
+                            title: "3. Kullanıcı Onayı ve Rol Yönetimi",
+                            body: "Sisteme yeni kayıt olan öğretim elemanlarını ve yardımcı öğretim elemanlarını onaylayabilir, rol atayabilir ve geçici şifre sıfırlama işlemi yapabilirsiniz."
+                        },
+                        {
+                            title: "4. Bölüm Dersleri ve İlerleme Takibi",
+                            body: "Dersler ekranından bölümünüze ait tüm derslerin sınav, ÖÇ eşleştirme ve dönem sonu değerlendirme süreçlerini izleyebilirsiniz."
+                        },
+                        {
+                            title: "5. Dönem Sonu ve Akreditasyon Raporları",
+                            body: "Ders bazlı PUKÖ iyileştirme kararlarını ve önceki dönem karşılaştırma raporlarını inceleyerek MÜDEK/Bologna hazırlıklarını denetleyebilirsiniz."
                         }
                     ],
                     YardimciOgretimElemani: [
                         {
-                            title: "Atanmış Derslerde Sınav ve Puanlama",
-                            body: "Yetkili olduğunuz aktif dönem derslerinde sınav oluşturabilir, optik/soru dosyalarını işleyebilir ve açık uçlu/karma puanlamaya katılabilirsiniz."
+                            title: "1. Atanmış Aktif Dönem Dersleri",
+                            body: "Ders Panosu üzerinden yalnızca sorumlu öğretim elemanı tarafından size yetki verilen aktif dönem derslerine işlem yetkisiyle erişebilirsiniz."
                         },
                         {
-                            title: "ÖÇ Eşleştirme ve Rapor İnceleme",
-                            body: "Öğrenme çıktısı eşleştirmelerini inceleyebilir, analiz raporlarını görüntüleyebilir ve ilgili çıktıları dışa aktarabilirsiniz."
+                            title: "2. Sınav Oluşturma ve Optik Yükleme",
+                            body: "Atandığınız derslerde Vize, Final, Bütünleme veya Karma sınav oluşturabilir; optik (.txt), soru (.docx/.pdf) ve sınıf listesi (.xlsx) dosyalarını yükleyebilirsiniz."
+                        },
+                        {
+                            title: "3. Cevap Anahtarı ve Veri Eşleştirme",
+                            body: "Çoklu kitapçık (A/B/C) cevap anahtarlarını düzenleyebilir, şüpheli veya hatalı optik öğrenci eşleşmelerini kontrol edip onaylayabilirsiniz."
+                        },
+                        {
+                            title: "4. Açık Uçlu Puanlama ve ÖÇ Eşleştirme",
+                            body: "Karma ve açık uçlu sınavlarda soru bazlı puan girişi yapabilir, yapay zekâ destekli soru–öğrenme çıktısı eşleştirmelerini düzenleyebilirsiniz."
+                        },
+                        {
+                            title: "5. Analiz ve Rapor İndirme",
+                            body: "Sınav istatistiklerini, madde güçlük/ayırt edicilik analizlerini ve dönem sonu raporlarını Excel, Word veya PDF olarak dışa aktarabilirsiniz."
                         }
                     ],
                     OgretimUyesi: [
                         {
-                            title: "6 Adımlı Sınav ve Karma Değerlendirme Süreci",
-                            body: "Sınav oluşturma, çoklu kitapçık (A/B/C) optik yükleme, veri eşleştirme, gerekçeli not düzenleme ve karma sınav açık uçlu puanlama adımlarını sırayla yönetebilirsiniz."
+                            title: "1. Adım: Sınav Oluşturma ve Dosya Yükleme",
+                            body: "Aktif dönem derslerinizde Çoktan Seçmeli, Açık Uçlu veya Karma sınav oluşturup soru dosyasını, optik .txt çıktısını ve sınıf listesini sisteme yükleyin."
                         },
                         {
-                            title: "Yapay Zekâ ÖÇ Eşleştirme, Analiz ve Dönem Sonu",
-                            body: "Gemini API veya yerel Türkçe NLP yedeğiyle ÖÇ eşleştirme önerilerini onaylayabilir, madde güçlüğü (p) ve ayırt edicilik (r) analizlerini inceleyip dönem sonu PUKÖ raporlarını indirebilirsiniz."
+                            title: "2. Adım: Çoklu Kitapçık Cevap Anahtarı",
+                            body: "Kitapçık A, B ve C için cevap anahtarını hızlı metin girişiyle veya optik satırdan tanımlayın; iptal soruları, çoklu doğru şıkları ve soru puanlarını belirleyin."
+                        },
+                        {
+                            title: "3. Adım: Optik Veri Eşleştirme ve Anomali Kontrolü",
+                            body: "Öğrenci numarası ve kitapçık türüne göre optik kayıtları eşleştirin; boş, çift işaretli veya listede bulunmayan kayıtları onaylayarak temizleyin."
+                        },
+                        {
+                            title: "4. Adım: Gerekçeli Not Düzenleme ve Yardımcı Yetkisi",
+                            body: "Ham puanları, bonusları ve açık uçlu puanları inceleyin; yaptığınız her not değişikliğinde denetim kaydı için gerekçe girin ve dersinize yardımcı atayın."
+                        },
+                        {
+                            title: "5. Adım: Yapay Zekâ Destekli ÖÇ Eşleştirme",
+                            body: "Gemini API veya yerel Türkçe NLP motorunun önerdiği soru–öğrenme çıktısı eşleştirmelerini ve ağırlık dağılımlarını inceleyip onaylayın."
+                        },
+                        {
+                            title: "6. Adım: Psikometrik Analiz ve Dönem Sonu PUKÖ",
+                            body: "Madde güçlüğü (p), ayırt edicilik (r) ve birleşik dönem sonu başarı raporlarını inceleyin; önceki dönemlerle karşılaştırıp Word/Excel/PDF rapor alın."
                         }
                     ],
                     Admin: [
                         {
-                            title: "Sistem ve Rol Yönetimi",
-                            body: "Tüm bölümleri, akademik dönemleri, kullanıcı rollerini ve sistem genelindeki denetim kayıtlarını yönetebilirsiniz."
+                            title: "1. Sistem Geneli Rol ve Yetki Yönetimi",
+                            body: "Dekanlık, Bölüm Başkanlığı, Öğretim Elemanı ve Yardımcı Öğretim Elemanı rollerini tüm birimler genelinde yönetebilirsiniz."
+                        },
+                        {
+                            title: "2. Akademik Dönem ve Arşiv Kontrolü",
+                            body: "Aktif akademik yılı ve dönemi belirleyebilir, geçmiş dönemleri salt okunur arşive alabilirsiniz."
+                        },
+                        {
+                            title: "3. Bologna ve Müfredat Senkronizasyonu",
+                            body: "Bologna bilgi paketinden ders ve öğrenme çıktısı aktarımını kontrol edebilirsiniz."
+                        },
+                        {
+                            title: "4. Denetim Kayıtları ve Veri Bütünlüğü",
+                            body: "Not değişiklikleri, rol atamaları ve sistem hata günlüklerini merkezi olarak izleyebilirsiniz."
                         }
                     ]
                 };

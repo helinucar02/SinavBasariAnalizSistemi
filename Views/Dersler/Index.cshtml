@@ -3,7 +3,6 @@
 @{
     ViewData["Title"] = "Ders Panosu";
     var atanmisDersIdler = ViewBag.AtanmisDersIdler as List<int> ?? new List<int>();
-    bool dersEkleyebilirMi = (bool)(ViewBag.DersEkleyebilirMi ?? false);
     string aktifYil = ViewBag.AktifAkademikYil as string ?? "";
     string aktifDonem = ViewBag.AktifDonem as string ?? "";
     string aktifDonemAdi = ViewBag.AktifDonemAdi as string ?? "";
@@ -146,16 +145,6 @@
             </div>
         }
     </div>
-
-    <!-- Yeni Ders Ekle Butonu (Yalnızca Bölüm Başkanlığı) -->
-    @if (dersEkleyebilirMi)
-    {
-        <div class="d-flex justify-content-end mt-5">
-            <a asp-action="Create" class="btn btn-warning rounded-pill px-4 py-2 fw-bold shadow-sm d-inline-flex align-items-center gap-2 text-dark" style="background-color: #ffc107; border: none;">
-                <i class="fa-solid fa-plus"></i> Yeni Ders Ekle
-            </a>
-        </div>
-    }
 </div>
 
 <style>
