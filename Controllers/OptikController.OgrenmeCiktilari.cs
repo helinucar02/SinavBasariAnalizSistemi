@@ -1,6 +1,8 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SinavBasariAnalizSistemi.Models;
+using SinavBasariAnalizSistemi.Services;
+using System.Text.RegularExpressions;
 
 namespace SinavBasariAnalizSistemi.Controllers
 {
@@ -38,13 +40,23 @@ namespace SinavBasariAnalizSistemi.Controllers
                 .ThenBy(oc => oc.Kod)
                 .ToList();
 
-            var soruIdleri = sinav?.Sorular.Select(s => s.Id).ToList() ?? new List<int>();
+            var sorular = sinav?.Sorular.OrderBy(s => s.SoruNo).ToList() ?? new List<Soru>();
+            var soruIdleri = sorular.Select(s => s.Id).ToList();
 
             var mevcutEslesmeler = soruIdleri.Count > 0
                 ? await _context.SoruOgrenmeCiktilari
                     .Where(soc => soruIdleri.Contains(soc.SoruId))
                     .ToListAsync()
                 : new List<SoruOgrenmeCiktisi>();
+
+            var ogrenciSinavlari = sinav != null
+                ? await _context.OgrenciSinavlar
+                    .Where(os => os.SinavId == sinav.Id)
+                    .ToListAsync()
+                : new List<OgrenciSinav>();
+
+            var ogrenciKitapcikSozlugu = ogrenciSinavlari
+                .ToDictionary(os => os.Id, os => (os.Kitapcik ?? "A").Trim().ToUpperInvariant());
 
             var ogrenciCevaplari = (sinav != null && soruIdleri.Count > 0)
                 ? await _context.OgrenciCevaplar
@@ -53,7 +65,31 @@ namespace SinavBasariAnalizSistemi.Controllers
                     .ToListAsync()
                 : new List<OgrenciCevap>();
 
-            // Çift sayımı önleyen katkı ağırlıklı ÖÇ başarı hesaplaması
+            var kayitliKitapcikEslesmeleri = sinav != null
+                ? await _context.KitapcikSoruEslestirmeleri
+                    .Where(k => k.SinavId == sinav.Id)
+                    .ToListAsync()
+                : new List<KitapcikSoruEslestirme>();
+
+            var kitapcikSoruEslesmeleri = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            int kitapcikSayisi = Math.Max(1, sinav?.KitapcikSayisi ?? 1);
+            foreach (var s in sorular)
+            {
+                for (int k = 1; k < kitapcikSayisi; k++)
+                {
+                    string kHarf = ((char)('A' + k)).ToString();
+                    var kayit = kayitliKitapcikEslesmeleri.FirstOrDefault(x =>
+                        string.Equals(x.KitapcikHarfi, kHarf, StringComparison.OrdinalIgnoreCase) &&
+                        x.AKarsilikSoruNo == s.SoruNo);
+
+                    kitapcikSoruEslesmeleri[$"{kHarf}_{s.SoruNo}"] = kayit?.KitapcikSoruNo ?? s.SoruNo;
+                }
+            }
+
+            var soruNoToId = sorular.ToDictionary(s => s.SoruNo, s => s.Id);
+            var soruIdToNo = sorular.ToDictionary(s => s.Id, s => s.SoruNo);
+
+            // Çift sayımı önleyen katkı ağırlıklı ÖÇ başarı hesaplaması (kitapçık karşılıkları dikkate alınarak)
             var ciktiBasariOranlari = new Dictionary<int, decimal>();
 
             foreach (var cikti in ogrenmeCiktilari)
@@ -73,16 +109,24 @@ namespace SinavBasariAnalizSistemi.Controllers
 
                 foreach (var eslesme in iliskiliEslesmeler)
                 {
-                    var soruCevaplari = ogrenciCevaplari
-                        .Where(c => c.SoruId == eslesme.SoruId)
-                        .ToList();
-
-                    if (soruCevaplari.Count == 0) continue;
+                    if (!soruIdToNo.TryGetValue(eslesme.SoruId, out int aSoruNo)) continue;
 
                     decimal agirlik = eslesme.KatkiAgirligi > 0m ? eslesme.KatkiAgirligi : 100m;
 
-                    foreach (var cevap in soruCevaplari)
+                    foreach (var cevap in ogrenciCevaplari)
                     {
+                        string ogrKitapcik = ogrenciKitapcikSozlugu.GetValueOrDefault(cevap.OgrenciSinavId, "A");
+                        int beklenenSoruId = eslesme.SoruId;
+
+                        if (ogrKitapcik != "A" &&
+                            kitapcikSoruEslesmeleri.TryGetValue($"{ogrKitapcik}_{aSoruNo}", out int karsilikSoruNo) &&
+                            soruNoToId.TryGetValue(karsilikSoruNo, out int eslesenSoruId))
+                        {
+                            beklenenSoruId = eslesenSoruId;
+                        }
+
+                        if (cevap.SoruId != beklenenSoruId) continue;
+
                         decimal soruBasariYuzdesi = 0m;
                         decimal maxPuan = cevap.Soru?.Puan ?? 0m;
 
@@ -118,6 +162,7 @@ namespace SinavBasariAnalizSistemi.Controllers
             ViewBag.OgrenmeCiktilari = ogrenmeCiktilari;
             ViewBag.CiktiBasariOranlari = ciktiBasariOranlari;
             ViewBag.SoruEslesmeListeleri = soruEslesmeListeleri;
+            ViewBag.KitapcikSoruEslesmeleri = kitapcikSoruEslesmeleri;
 
             return View();
         }
@@ -139,7 +184,7 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             if (!aktifSinavId.HasValue)
             {
-                TempData["Hata"] = "Yapay zekâ eşleştirmesi için sınav kaydı bulunamadı.";
+                TempData["Hata"] = "Otomatik eşleştirme için sınav kaydı bulunamadı.";
                 return RedirectToAction(nameof(OgrenmeCiktilari), new { id });
             }
 
@@ -154,11 +199,44 @@ namespace SinavBasariAnalizSistemi.Controllers
                 .ThenBy(oc => oc.Id)
                 .ToListAsync();
 
+            // Soruda [Görsel: /uploads/sorular/...] etiketi varsa diske kaydedilmiş görseli okuyup Gemini'ye gönder
+            var soruGorselleri = new Dictionary<int, IReadOnlyList<SoruGorseli>>();
+            foreach (var soru in sorular)
+            {
+                if (string.IsNullOrWhiteSpace(soru.Metin)) continue;
+                var matches = Regex.Matches(soru.Metin, @"\[Görsel:\s*(/uploads/sorular/[^\]]+)\]", RegexOptions.IgnoreCase);
+                if (matches.Count == 0) continue;
+
+                var liste = new List<SoruGorseli>();
+                foreach (Match m in matches)
+                {
+                    string relPath = m.Groups[1].Value.Trim().TrimStart('/');
+                    string fullPath = Path.Combine(_environment.WebRootPath, relPath.Replace('/', Path.DirectorySeparatorChar));
+                    if (!System.IO.File.Exists(fullPath)) continue;
+
+                    byte[] bytes = await System.IO.File.ReadAllBytesAsync(fullPath);
+                    string ext = Path.GetExtension(fullPath).ToLowerInvariant();
+                    string mime = ext switch
+                    {
+                        ".jpg" or ".jpeg" => "image/jpeg",
+                        ".webp" => "image/webp",
+                        _ => "image/png"
+                    };
+                    liste.Add(new SoruGorseli(bytes, mime));
+                }
+
+                if (liste.Count > 0)
+                {
+                    soruGorselleri[soru.SoruNo] = liste;
+                }
+            }
+
             var (oneriler, kullanilanModel, durumMesaji) = await _yapayZekaServisi.EslesmeOnerAsync(
                 ders.DersKodu,
                 ders.DersAdi,
                 sorular,
-                ogrenmeCiktilari);
+                ogrenmeCiktilari,
+                soruGorselleri.Count > 0 ? soruGorselleri : null);
 
             if (oneriler.Count == 0)
             {
@@ -238,6 +316,9 @@ namespace SinavBasariAnalizSistemi.Controllers
                 .Select(s => s.Id)
                 .ToListAsync();
 
+            int aiOnaylananSayisi = 0;
+            int elleDuzenlenenSayisi = 0;
+
             if (birincilCiktilar != null && soruIdleri.Count > 0)
             {
                 var mevcutKayitlar = await _context.SoruOgrenmeCiktilari
@@ -245,7 +326,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                     .ToListAsync();
 
                 var oncekiAiKayitlari = mevcutKayitlar
-                    .Where(m => m.EslesmeKaynagi == EslesmeKaynagi.YapayZeka)
+                    .Where(m => !string.IsNullOrWhiteSpace(m.AiGerekce))
                     .ToList();
 
                 if (mevcutKayitlar.Count > 0)
@@ -253,9 +334,6 @@ namespace SinavBasariAnalizSistemi.Controllers
                     _context.SoruOgrenmeCiktilari.RemoveRange(mevcutKayitlar);
                     await _context.SaveChangesAsync();
                 }
-
-                int aiOnaylananSayisi = 0;
-                int elleDuzenlenenSayisi = 0;
 
                 foreach (var soruId in soruIdleri)
                 {
@@ -312,9 +390,10 @@ namespace SinavBasariAnalizSistemi.Controllers
                     foreach (var item in secimler)
                     {
                         var oncekiAi = oncekiAiKayitlari
-                            .FirstOrDefault(x => x.SoruId == soruId && x.OgrenmeCiktisiId == item.CiktiId);
+                            .FirstOrDefault(x => x.SoruId == soruId && x.OgrenmeCiktisiId == item.CiktiId)
+                            ?? oncekiAiKayitlari.FirstOrDefault(x => x.SoruId == soruId);
 
-                        if (oncekiAi != null)
+                        if (oncekiAi != null && !string.IsNullOrWhiteSpace(oncekiAi.AiGerekce))
                         {
                             _context.SoruOgrenmeCiktilari.Add(new SoruOgrenmeCiktisi
                             {
@@ -343,10 +422,61 @@ namespace SinavBasariAnalizSistemi.Controllers
                         }
                     }
                 }
-
-                await _context.SaveChangesAsync();
-                TempData["Basari"] = $"Çoklu ÖÇ eşleştirmeleri kaydedildi ({aiOnaylananSayisi} yapay zekâ önerisi onaylandı, {elleDuzenlenenSayisi} elle düzenlendi).";
             }
+
+            // Kitapçık soru karşılıklarını (B, C vb.) veritabanında kalıcı güncelle
+            int kitapcikKayitSayisi = 0;
+            if (Request.HasFormContentType)
+            {
+                var kitapcikKeys = Request.Form.Keys
+                    .Where(k => k.StartsWith("kitapcikKarsilik_", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                if (kitapcikKeys.Count > 0)
+                {
+                    var eskiKitapcikKayitlari = await _context.KitapcikSoruEslestirmeleri
+                        .Where(k => k.SinavId == aktifSinavId.Value)
+                        .ToListAsync();
+
+                    if (eskiKitapcikKayitlari.Count > 0)
+                    {
+                        _context.KitapcikSoruEslestirmeleri.RemoveRange(eskiKitapcikKayitlari);
+                    }
+
+                    foreach (var key in kitapcikKeys)
+                    {
+                        // Format: kitapcikKarsilik_B_1
+                        var parcalar = key.Split('_', StringSplitOptions.RemoveEmptyEntries);
+                        if (parcalar.Length == 3 &&
+                            int.TryParse(parcalar[2], out int aSoruNo) &&
+                            int.TryParse(Request.Form[key].FirstOrDefault(), out int kitapcikSoruNo))
+                        {
+                            _context.KitapcikSoruEslestirmeleri.Add(new KitapcikSoruEslestirme
+                            {
+                                SinavId = aktifSinavId.Value,
+                                KitapcikHarfi = parcalar[1].ToUpperInvariant(),
+                                AKarsilikSoruNo = aSoruNo,
+                                KitapcikSoruNo = kitapcikSoruNo
+                            });
+                            kitapcikKayitSayisi++;
+                        }
+                    }
+                }
+            }
+
+            var user = await _userManager.GetUserAsync(User);
+            if (user != null)
+            {
+                _context.DenetimKayitlari.Add(new DenetimKaydi
+                {
+                    KullaniciId = user.Id,
+                    IslemTuru = "OgrenmeCiktisiEslesmeKaydi",
+                    Aciklama = $"Ders #{id} - Sınav #{aktifSinavId.Value} için ÖÇ matrisi ve kitapçık eşleşmeleri kaydedildi ({aiOnaylananSayisi} öneri onaylandı, {elleDuzenlenenSayisi} elle düzenlendi, {kitapcikKayitSayisi} kitapçık karşılığı)."
+                });
+            }
+
+            await _context.SaveChangesAsync();
+            TempData["Basari"] = $"ÖÇ ve kitapçık eşleştirmeleri kaydedildi ({aiOnaylananSayisi} öneri onaylandı, {elleDuzenlenenSayisi} elle düzenlendi, {kitapcikKayitSayisi} kitapçık karşılığı).";
 
             if (sonrakiAdimaGec)
             {

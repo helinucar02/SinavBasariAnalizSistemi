@@ -97,14 +97,34 @@
         };
 
         string kullaniciAnahtari = (User.Identity?.Name ?? "anonim").ToLowerInvariant();
+        string aktifDekanlikSekme = Context.Request.Query["aktifSekme"].ToString();
+        if (string.IsNullOrWhiteSpace(aktifDekanlikSekme))
+        {
+            aktifDekanlikSekme = "bolumler";
+        }
+        string aktifDerslerSekme = Context.Request.Query["aktifSekme"].ToString();
+        if (string.IsNullOrWhiteSpace(aktifDerslerSekme))
+        {
+            aktifDerslerSekme = "dersler";
+        }
     }
     <header>
         <nav class="navbar navbar-expand-sm navbar-dark navbar-kurumsal box-shadow mb-4 py-3">
             <div class="container-fluid px-4">
-                <a class="navbar-brand fw-bold d-flex align-items-center gap-2" asp-controller="Dersler" asp-action="Index">
-                    <img src="~/images/selcuk-logo.png" alt="Logo" style="width: 38px; height: 38px; object-fit: contain;" />
-                    <span>SBA | Sınav Analiz Otomasyonu</span>
-                </a>
+                @if (User.IsInRole("Dekanlik") && !User.IsInRole("Admin"))
+                {
+                    <a class="navbar-brand fw-bold d-flex align-items-center gap-2" asp-controller="Dekanlik" asp-action="Index" asp-route-aktifSekme="bolumler">
+                        <img src="~/images/selcuk-logo.png" alt="Logo" style="width: 38px; height: 38px; object-fit: contain;" />
+                        <span>SBA | Sınav Analiz Otomasyonu</span>
+                    </a>
+                }
+                else
+                {
+                    <a class="navbar-brand fw-bold d-flex align-items-center gap-2" asp-controller="Dersler" asp-action="Index">
+                        <img src="~/images/selcuk-logo.png" alt="Logo" style="width: 38px; height: 38px; object-fit: contain;" />
+                        <span>SBA | Sınav Analiz Otomasyonu</span>
+                    </a>
+                }
 
                 <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse">
                     <span class="navbar-toggler-icon"></span>
@@ -112,11 +132,24 @@
 
                 <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
                     <ul class="navbar-nav me-auto mb-2 mb-sm-0 ms-3 gap-2">
-                        <li class="nav-item">
-                            <a class="nav-link text-white" asp-controller="Dersler" asp-action="Index">
-                                <i class="fa-solid fa-book me-1"></i> Dersler
-                            </a>
-                        </li>
+                        @if (!User.IsInRole("Dekanlik") || User.IsInRole("Admin"))
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link px-2 @(aktifDerslerSekme == "dersler" ? "text-white fw-semibold" : "text-white-50")"
+                                   asp-controller="Dersler" asp-action="Index" asp-route-aktifSekme="dersler">
+                                    <i class="fa-solid fa-book me-1"></i> Dersler
+                                </a>
+                            </li>
+                        }
+                        @if (User.IsInRole("OgretimUyesi") || User.IsInRole("YardimciOgretimElemani"))
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link px-2 @(aktifDerslerSekme == "loglar" ? "text-warning fw-bold border-bottom border-warning" : "text-info fw-semibold")"
+                                   asp-controller="Dersler" asp-action="Index" asp-route-aktifSekme="loglar">
+                                    <i class="fa-solid fa-clock-rotate-left me-1"></i> İşlem Kayıtlarım
+                                </a>
+                            </li>
+                        }
                         @if (User.IsInRole("BolumBaskani") || User.IsInRole("Admin"))
                         {
                             <li class="nav-item">
@@ -124,8 +157,46 @@
                                     <i class="fa-solid fa-users-gear me-1"></i> Bölüm Yönetimi
                                 </a>
                             </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-info fw-semibold" asp-controller="Dersler" asp-action="Index" asp-route-sadeceBenim="true">
+                                    <i class="fa-solid fa-chalkboard-user me-1"></i> Derslerime Git
+                                </a>
+                            </li>
                         }
-                        @if (User.IsInRole("Dekanlik") || User.IsInRole("Admin"))
+                        @if (User.IsInRole("Dekanlik") && !User.IsInRole("Admin"))
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link px-2 @(aktifDekanlikSekme == "bolumler" ? "text-warning fw-bold border-bottom border-warning" : "text-white-50")"
+                                   asp-controller="Dekanlik" asp-action="Index" asp-route-aktifSekme="bolumler">
+                                    <i class="fa-solid fa-sitemap me-1"></i> Bölüm Yönetimi
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link px-2 @(aktifDekanlikSekme == "donemler" ? "text-warning fw-bold border-bottom border-warning" : "text-white-50")"
+                                   asp-controller="Dekanlik" asp-action="Index" asp-route-aktifSekme="donemler">
+                                    <i class="fa-solid fa-calendar-days me-1"></i> Akademik Dönemler
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link px-2 @(aktifDekanlikSekme == "kurallar" ? "text-warning fw-bold border-bottom border-warning" : "text-white-50")"
+                                   asp-controller="Dekanlik" asp-action="Index" asp-route-aktifSekme="kurallar">
+                                    <i class="fa-solid fa-sliders me-1"></i> Değerlendirme Kuralları
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link px-2 @(aktifDekanlikSekme == "raporlar" ? "text-warning fw-bold border-bottom border-warning" : "text-white-50")"
+                                   asp-controller="Dekanlik" asp-action="Index" asp-route-aktifSekme="raporlar">
+                                    <i class="fa-solid fa-file-circle-check me-1"></i> Rapor Takibi
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link px-2 @(aktifDekanlikSekme == "loglar" ? "text-warning fw-bold border-bottom border-warning" : "text-white-50")"
+                                   asp-controller="Dekanlik" asp-action="Index" asp-route-aktifSekme="loglar">
+                                    <i class="fa-solid fa-clock-rotate-left me-1"></i> Denetim Kayıtları
+                                </a>
+                            </li>
+                        }
+                        else if (User.IsInRole("Admin"))
                         {
                             <li class="nav-item">
                                 <a class="nav-link text-warning fw-semibold" asp-controller="Dekanlik" asp-action="Index">
@@ -143,7 +214,10 @@
                                 <i class="fa-solid fa-compass me-1"></i> Hızlı Tur
                             </button>
                         }
-                        <span class="badge bg-warning text-dark px-2 py-2 fw-semibold">@rolEtiketi</span>
+                        @if (!(User.IsInRole("Dekanlik") && !User.IsInRole("Admin")))
+                        {
+                            <span class="badge bg-warning text-dark px-2 py-2 fw-semibold">@rolEtiketi</span>
+                        }
                         <span class="badge bg-light text-dark px-3 py-2 fw-normal">
                             <i class="fa-solid fa-user-shield text-primary me-1"></i>
                             <strong>@User.Identity?.Name</strong>
@@ -158,14 +232,14 @@
         </nav>
     </header>
 
-    <div class="container">
+    <div class="container-fluid px-4">
         <main role="main" class="pb-3">
             @RenderBody()
         </main>
     </div>
 
     <footer class="footer text-muted bg-white py-3 mt-auto border-top text-center">
-        <div class="container">
+        <div class="container-fluid px-4">
             &copy; 2026 - Sınav Başarısı Analiz ve Değerlendirme Sistemi | Selçuk Üniversitesi Teknoloji Fakültesi
         </div>
     </footer>
@@ -221,45 +295,45 @@
                     Dekanlik: [
                         {
                             title: "1. Akademik Dönem ve Arşiv Yönetimi",
-                            body: "Dekanlık Paneli üzerinden yeni akademik yıl ve Güz/Bahar dönemlerini açabilir, aktif dönemi belirleyebilir ve tamamlanan dönemleri salt okunur olarak arşivleyebilirsiniz."
+                            body: "Akademik Dönemler sekmesinden yeni akademik yıl ve Güz/Bahar dönemlerini açabilir, aktif dönemi belirleyebilir ve tamamlanan dönemleri salt okunur olarak arşivleyebilirsiniz."
                         },
                         {
                             title: "2. Bölüm Tanımlama ve Bölüm Başkanı Atama",
-                            body: "Fakülte bünyesindeki bölümleri oluşturabilir ve her bölüm için yetkili Bölüm Başkanı atamalarını yönetebilirsiniz."
+                            body: "Bölüm Yönetimi sekmesinden fakülte bünyesindeki bölümleri oluşturabilir ve her bölüm için yetkili Bölüm Başkanı atamalarını yönetebilirsiniz."
                         },
                         {
-                            title: "3. Mutlak Not Skalası ve Sınav Kuralları",
-                            body: "Selçuk Üniversitesi Teknoloji Fakültesi mutlak değerlendirme harf aralıklarını (AA–FF) ve varsayılan Vize/Final ağırlıklarını sürümleyerek güncelleyebilirsiniz."
+                            title: "3. Değerlendirme Kuralları ve Optik Şablonlar",
+                            body: "Değerlendirme Kuralları sekmesinden harf notu aralıklarını (AA–FF), varsayılan Vize/Final ağırlıklarını ve optik form şablonlarını sürümleyerek güncelleyebilirsiniz."
                         },
                         {
-                            title: "4. Optik Form Şablonları",
-                            body: "Kod değişikliği gerektirmeden fakülte genelinde kullanılacak yeni optik okuyucu şablonlarını (öğrenci no, kitapçık ve cevap sütun aralıkları) tanımlayabilirsiniz."
+                            title: "4. Gönderilen Raporlar ve Rapor Talebi",
+                            body: "Rapor Takibi sekmesinden öğretim elemanlarının onaylayıp gönderdiği ders değerlendirme raporlarını izleyebilir, henüz gönderilmeyen dersler için rapor talebi gönderebilirsiniz."
                         },
                         {
-                            title: "5. Fakülte Raporları ve Denetim İzleri",
-                            body: "Tüm bölümlerin ders başarı istatistiklerini salt okunur izleyebilir, kritik işlem ve hata kayıtlarını denetim günlüğünden takip edebilirsiniz."
+                            title: "5. Sistem Denetim Kayıtları ve Toplu PDF",
+                            body: "Denetim Kayıtları sekmesinden fakülte genelindeki tüm işlem kayıtlarını filtreleyebilir, tamamını görüntüleyebilir ve tek tıkla toplu PDF olarak indirebilirsiniz."
                         }
                     ],
                     BolumBaskani: [
                         {
                             title: "1. Bologna'dan Ders ve ÖÇ Aktarımı",
-                            body: "Bölüm Yönetimi sekmesinden Bologna bilgi paketindeki dersleri ve öğrenme çıktılarını (ÖÇ) canlı çekip mevcut dönemle karşılaştırarak onaylayabilirsiniz."
+                            body: "Bölüm Yönetimi sekmesinden Bologna bilgi paketindeki dersleri, öğrenme çıktılarını ve sorumlu öğretim elemanlarını canlı çekip onaylayabilirsiniz."
                         },
                         {
-                            title: "2. Öğretim Elemanı Atamaları",
-                            body: "Aktif dönemdeki derslere sorumlu veya yardımcı öğretim elemanı atayabilir, gerektiğinde yetkileri güncelleyebilirsiniz."
+                            title: "2. Öğretim Elemanı Atamaları ve Dış Fakülte Talepleri",
+                            body: "Öğretim elemanı bilgisi olmayan derslere atama yapabilir ve öğretim üyelerinin dış fakülte ders ekleme taleplerini onaylayabilirsiniz."
                         },
                         {
-                            title: "3. Kullanıcı Onayı ve Rol Yönetimi",
-                            body: "Sisteme yeni kayıt olan öğretim elemanlarını ve yardımcı öğretim elemanlarını onaylayabilir, rol atayabilir ve geçici şifre sıfırlama işlemi yapabilirsiniz."
+                            title: "3. Derslerime Git (Öğretim Üyesi Geçişi)",
+                            body: "Aynı kullanıcı hesabınızla üst menüdeki 'Derslerime Git' bağlantısına tıklayarak kendi yürüttüğünüz derslerin sınav ve analiz ekranlarına geçebilirsiniz."
                         },
                         {
-                            title: "4. Bölüm Dersleri ve İlerleme Takibi",
-                            body: "Dersler ekranından bölümünüze ait tüm derslerin sınav, ÖÇ eşleştirme ve dönem sonu değerlendirme süreçlerini izleyebilirsiniz."
+                            title: "4. Kullanıcı Onayı ve Rol Yönetimi",
+                            body: "Sisteme yeni kayıt olan öğretim elemanlarını onaylayabilir, rol atayabilir ve geçici şifre sıfırlama işlemi yapabilirsiniz."
                         },
                         {
-                            title: "5. Dönem Sonu ve Akreditasyon Raporları",
-                            body: "Ders bazlı PUKÖ iyileştirme kararlarını ve önceki dönem karşılaştırma raporlarını inceleyerek MÜDEK/Bologna hazırlıklarını denetleyebilirsiniz."
+                            title: "5. Onaylanan Raporlar ve Revizyon Takibi",
+                            body: "Yalnızca öğretim elemanlarının 'Bölüm Başkanlığına Gönder' diyerek tamamladığı raporları inceleyebilir, gerekirse revizyon isteyebilirsiniz."
                         }
                     ],
                     YardimciOgretimElemani: [
@@ -291,23 +365,23 @@
                         },
                         {
                             title: "2. Adım: Çoklu Kitapçık Cevap Anahtarı",
-                            body: "Kitapçık A, B ve C için cevap anahtarını hızlı metin girişiyle veya optik satırdan tanımlayın; iptal soruları, çoklu doğru şıkları ve soru puanlarını belirleyin."
+                            body: "Kitapçık A, B ve C için cevap anahtarını hızlı metin girişiyle veya optik satırdan tanımlayın; her kitapçıkta farklı soruları bağımsız iptal edebilirsiniz."
                         },
                         {
                             title: "3. Adım: Optik Veri Eşleştirme ve Anomali Kontrolü",
                             body: "Öğrenci numarası ve kitapçık türüne göre optik kayıtları eşleştirin; boş, çift işaretli veya listede bulunmayan kayıtları onaylayarak temizleyin."
                         },
                         {
-                            title: "4. Adım: Gerekçeli Not Düzenleme ve Yardımcı Yetkisi",
-                            body: "Ham puanları, bonusları ve açık uçlu puanları inceleyin; yaptığınız her not değişikliğinde denetim kaydı için gerekçe girin ve dersinize yardımcı atayın."
+                            title: "4. Adım: Gerekçeli Not Düzenleme ve Toplu Bonus",
+                            body: "Ham puanları, toplu bonus matrisini ve açık uçlu puanları yönetin; yaptığınız her not değişikliğinde gerekçe girin ve dersinize yardımcı atayın."
                         },
                         {
-                            title: "5. Adım: Yapay Zekâ Destekli ÖÇ Eşleştirme",
-                            body: "Gemini API veya yerel Türkçe NLP motorunun önerdiği soru–öğrenme çıktısı eşleştirmelerini ve ağırlık dağılımlarını inceleyip onaylayın."
+                            title: "5. Adım: TYÇÇ Matrisi Formatında ÖÇ Eşleştirme",
+                            body: "Gemini API veya yerel Türkçe NLP motorunun önerdiği eşleştirmeleri TYÇÇ matris tablosunda inceleyin; (i) simgeleri üzerinden gerekçeleri görüntüleyip onaylayın."
                         },
                         {
-                            title: "6. Adım: Psikometrik Analiz ve Dönem Sonu PUKÖ",
-                            body: "Madde güçlüğü (p), ayırt edicilik (r) ve birleşik dönem sonu başarı raporlarını inceleyin; önceki dönemlerle karşılaştırıp Word/Excel/PDF rapor alın."
+                            title: "6. Adım: Psikometrik Analiz ve Rapor Gönderimi",
+                            body: "Raporunuzu taslak olarak düzenleyin; hazır olduğunda 'Bölüm Başkanlığına Gönder' butonuyla Bölüm Başkanlığı ve Dekanlık erişimine açın."
                         }
                     ],
                     Admin: [
@@ -346,7 +420,7 @@
                 }
 
                 window.sbaStartTour = function (forceRestart) {
-                    if (!forceRestart && sessionStorage.getItem(storageKey) === "1") {
+                    if (!forceRestart && localStorage.getItem(storageKey) === "1") {
                         return;
                     }
                     currentIndex = 0;
@@ -359,7 +433,7 @@
 
                 window.sbaCloseTour = function (markSeen) {
                     if (markSeen) {
-                        sessionStorage.setItem(storageKey, "1");
+                        localStorage.setItem(storageKey, "1");
                     }
                     const backdrop = document.getElementById("sbaTourBackdrop");
                     if (backdrop) {
@@ -384,7 +458,7 @@
                 };
 
                 document.addEventListener("DOMContentLoaded", function () {
-                    if (sessionStorage.getItem(storageKey) !== "1") {
+                    if (localStorage.getItem(storageKey) !== "1") {
                         setTimeout(function () {
                             window.sbaStartTour(false);
                         }, 400);

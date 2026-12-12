@@ -1,5 +1,4 @@
 ﻿using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using SinavBasariAnalizSistemi.Services;
 
 namespace SinavBasariAnalizSistemi.Controllers

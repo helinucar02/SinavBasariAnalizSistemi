@@ -5,6 +5,10 @@
 @{
     var trCulture = new CultureInfo("tr-TR");
     bool islemYetkiliMi = ViewBag.IslemYetkiliMi == true;
+    string raporDurumu = ViewBag.RaporDurumu as string ?? "Taslak";
+    string? raporAciklama = ViewBag.RaporDurumAciklama as string;
+    DateTime? raporTarihi = ViewBag.RaporDurumTarihi as DateTime?;
+
     var dusukCiktilar = Model.CiktiOzetleri.Where(c => c.ToplamSoruSayisi > 0 && !c.EsigiGectiMi).OrderBy(c => c.BirlesikBasariOrani).ToList();
     var olculmeyenCiktilar = Model.CiktiOzetleri.Where(c => c.ToplamSoruSayisi == 0).ToList();
     var karsilastirma = Model.OncekiDonemKarsilastirmasi ?? new OncekiDonemKarsilastirmaVerisi();
@@ -46,7 +50,48 @@
             <span class="mx-1">/</span>
             <span class="fw-semibold text-dark">Dönem Sonu Birleşik Değerlendirme</span>
         </div>
-        <div class="d-flex flex-wrap gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            @if (raporDurumu == "Gonderildi")
+            {
+                <span class="badge bg-success d-flex align-items-center py-2 px-3 rounded-pill">
+                    <i class="fa-solid fa-circle-check me-1"></i> Bölüm Başkanlığına Gönderildi @(raporTarihi.HasValue ? $"({raporTarihi.Value:dd.MM.yyyy HH:mm})" : "")
+                </span>
+            }
+            else if (raporDurumu == "RevizyonIstendi")
+            {
+                <span class="badge bg-danger d-flex align-items-center py-2 px-3 rounded-pill" title="@raporAciklama">
+                    <i class="fa-solid fa-rotate-left me-1"></i> Revizyon İstendi: @raporAciklama
+                </span>
+            }
+            else
+            {
+                <span class="badge bg-warning text-dark d-flex align-items-center py-2 px-3 rounded-pill">
+                    <i class="fa-solid fa-file-pen me-1"></i> Taslak (Yalnızca Siz Görebilirsiniz)
+                </span>
+            }
+
+            @if (islemYetkiliMi && raporDurumu != "Gonderildi")
+            {
+                <form asp-action="RaporBolumBaskanliginaGonder" method="post" class="d-inline"
+                      onsubmit="return confirm('Raporunuz onaylanarak Bölüm Başkanlığı ve Dekanlık görünümüne açılacaktır. Onaylıyor musunuz?');">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="dersId" value="@Model.Ders.Id" />
+                    <button type="submit" class="btn btn-sm btn-warning text-dark rounded-pill px-3 fw-bold">
+                        <i class="fa-solid fa-paper-plane me-1"></i> Bölüm Başkanlığına Gönder
+                    </button>
+                </form>
+            }
+
+            @if ((User.IsInRole("BolumBaskani") || User.IsInRole("Admin")) && raporDurumu == "Gonderildi")
+            {
+                <form asp-action="RaporRevizyonIste" method="post" class="d-inline-flex gap-1">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="dersId" value="@Model.Ders.Id" />
+                    <input type="text" name="revizyonNotu" class="form-control form-control-sm rounded-pill" style="width: 190px;" placeholder="Revizyon gerekçesi..." required />
+                    <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-3">Revizyon İste</button>
+                </form>
+            }
+
             <a asp-action="DonemSonuExcelIndir" asp-route-id="@Model.Ders.Id"
                class="btn btn-sm btn-success rounded-pill px-3 fw-semibold">
                 Dönem Sonu OBS Excel İndir

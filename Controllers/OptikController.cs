@@ -199,7 +199,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                 await _context.SaveChangesAsync();
             }
 
-            // 0. SORU DOSYASI (PDF / WORD) KAYDI VE METİN AYRIŞTIRMA
+            // 0. SORU DOSYASI (PDF / WORD) KAYDI VE METİN/GÖRSEL AYRIŞTIRMA
             if (soruFile != null && soruFile.Length > 0)
             {
                 var izinliUzantilar = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".pdf", ".doc", ".docx" };
@@ -217,7 +217,7 @@ namespace SinavBasariAnalizSistemi.Controllers
 
                     if (uzanti.Equals(".docx", StringComparison.OrdinalIgnoreCase))
                     {
-                        var ayrilanSorular = SoruDosyaOkuyucu.DocxSorulariniAyristir(tamYol);
+                        var ayrilanSorular = SoruDosyaOkuyucu.DocxDetayliAyristir(tamYol);
                         var dbSorular = await _context.Sorular
                             .Where(s => s.SinavId == aktifSinav.Id)
                             .ToListAsync();
@@ -226,7 +226,28 @@ namespace SinavBasariAnalizSistemi.Controllers
                         {
                             if (ayrilanSorular.TryGetValue(dbSoru.SoruNo, out var veri))
                             {
-                                dbSoru.Metin = veri.SoruMetni;
+                                string gorselEtiketleri = string.Empty;
+                                if (veri.Gorseller.Count > 0)
+                                {
+                                    var etiketListesi = new List<string>();
+                                    for (int gIdx = 0; gIdx < veri.Gorseller.Count; gIdx++)
+                                    {
+                                        var gorsel = veri.Gorseller[gIdx];
+                                        string uz = gorsel.MimeType switch
+                                        {
+                                            "image/jpeg" => ".jpg",
+                                            "image/webp" => ".webp",
+                                            _ => ".png"
+                                        };
+                                        string gDosyaAdi = $"s{aktifSinav.Id}_q{dbSoru.SoruNo}_{gIdx + 1}_{Guid.NewGuid():N}{uz}";
+                                        string gTamYol = Path.Combine(hedefKlasor, gDosyaAdi);
+                                        await System.IO.File.WriteAllBytesAsync(gTamYol, gorsel.Bytes);
+                                        etiketListesi.Add($"[Görsel: /uploads/sorular/{gDosyaAdi}]");
+                                    }
+                                    gorselEtiketleri = "\n" + string.Join(" ", etiketListesi);
+                                }
+
+                                dbSoru.Metin = (veri.SoruMetni + gorselEtiketleri).Trim();
                                 if (veri.Secenekler.Count > 0)
                                 {
                                     dbSoru.SeceneklerJson = JsonSerializer.Serialize(veri.Secenekler);
@@ -239,7 +260,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                 }
             }
 
-            // 1. SINIF LİSTESİ (.xlsx) OKUMA VE VERİTABANINA KAYDETME (NÖ + İÖ Karışık Liste)
+            // 1. SINIF LİSTESİ (.xlsx) OKUMA VE VERİTABANINA KAYDETME
             if (sinifFile != null && sinifFile.Length > 0)
             {
                 using var stream = new MemoryStream();
@@ -396,7 +417,8 @@ namespace SinavBasariAnalizSistemi.Controllers
                 {
                     KullaniciId = user.Id,
                     IslemTuru = "SinavDosyaYukleme",
-                    Aciklama = $"{ders.DersKodu} dersinde '{aktifSinav.Baslik}' ({aktifSinav.Tur} / {aktifSinav.Sekil}) için 1. adım dosya yüklemesi tamamlandı."
+                    Aciklama = $"{ders.DersKodu} dersinde '{aktifSinav.Baslik}' ({aktifSinav.Tur} / {aktifSinav.Sekil}) için 1. adım dosya yüklemesi tamamlandı.",
+                    Tarih = DateTime.Now
                 });
                 await _context.SaveChangesAsync();
             }
@@ -461,6 +483,10 @@ namespace SinavBasariAnalizSistemi.Controllers
                             .Where(so => so.SinavId == sinavId)
                             .ExecuteDeleteAsync();
                     }
+
+                    await _context.KitapcikSoruEslestirmeleri
+                        .Where(k => k.SinavId == sinavId)
+                        .ExecuteDeleteAsync();
 
                     await _context.SupheliOptikKayitlari
                         .Where(sk => sk.SinavId == sinavId)
@@ -552,6 +578,7 @@ namespace SinavBasariAnalizSistemi.Controllers
             ViewBag.OptikSatirlar = optikSatirlar;
             return View("CevapAnahtari");
         }
+
         // 2. ADIM: CEVAP ANAHTARI KAYDETME VE PUANLAMA (POST)
         [HttpPost]
         [ValidateAntiForgeryToken]
@@ -678,7 +705,6 @@ namespace SinavBasariAnalizSistemi.Controllers
                 string kitapcik = string.IsNullOrWhiteSpace(os.Kitapcik) ? "A" : os.Kitapcik.Trim().ToUpper();
                 decimal toplamHamPuan = 0m;
 
-                // Bu kitapçıktaki aktif (iptal edilmemiş) soru sayısını hesapla
                 int aktifSoruSayisiBuKitapcik = sorularSirali.Count(s =>
                     !(kitapcikIptalSozlugu.TryGetValue($"{kitapcik}_{s.Id}", out bool ipt) && ipt));
 
@@ -722,7 +748,8 @@ namespace SinavBasariAnalizSistemi.Controllers
                 {
                     KullaniciId = user.Id,
                     IslemTuru = "CevapAnahtariKayit",
-                    Aciklama = $"{ders.DersKodu} dersinde '{sinav.Baslik}' sınavı için {kitapcikSayisi} kitapçık cevap anahtarı kaydedildi."
+                    Aciklama = $"{ders.DersKodu} dersinde '{sinav.Baslik}' sınavı için {kitapcikSayisi} kitapçık cevap anahtarı kaydedildi.",
+                    Tarih = DateTime.Now
                 });
             }
 
@@ -1064,7 +1091,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                 if (kayit != null)
                 {
                     kayit.BonusPuan = Math.Round(bonusPuan, 2);
-                    kayit.NihaiPuan = Math.Round(kayit.HamPuan + kayit.BonusPuan + (kayit.ProjePuan ?? 0m), 2);
+                    kayit.NihaiPuan = Math.Min(100m, Math.Max(0m, Math.Round(kayit.HamPuan + kayit.BonusPuan + (kayit.ProjePuan ?? 0m), 2)));
                     await _context.SaveChangesAsync();
                     TempData["Basari"] = "Bonus puan güncellendi ve nihai puan yeniden hesaplandı.";
                 }
@@ -1075,6 +1102,65 @@ namespace SinavBasariAnalizSistemi.Controllers
             {
                 _context.Database.SetCommandTimeout(oncekiTimeout);
             }
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> TopluBonusKaydet(
+            int id,
+            int? sinavId,
+            Dictionary<int, string>? bonusPuanlar,
+            bool sonrakiAdimaGec = false)
+        {
+            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+
+            int? hedefSinavId = sinavId ?? await _context.Sinavlar
+                .Where(s => s.DersId == id)
+                .OrderByDescending(s => s.Id)
+                .Select(s => (int?)s.Id)
+                .FirstOrDefaultAsync();
+
+            if (bonusPuanlar != null && bonusPuanlar.Count > 0)
+            {
+                var kayitlar = await _context.OgrenciSinavlar
+                    .Where(os => os.Sinav.DersId == id && (!hedefSinavId.HasValue || os.SinavId == hedefSinavId.Value))
+                    .ToListAsync();
+
+                foreach (var kayit in kayitlar)
+                {
+                    if (bonusPuanlar.TryGetValue(kayit.Id, out var rawDeger))
+                    {
+                        string temiz = (rawDeger ?? "0").Trim().Replace(",", ".");
+                        if (decimal.TryParse(temiz, NumberStyles.Any, CultureInfo.InvariantCulture, out decimal parsedBonus))
+                        {
+                            kayit.BonusPuan = Math.Round(parsedBonus, 2);
+                            kayit.NihaiPuan = Math.Min(100m, Math.Max(0m, Math.Round(kayit.HamPuan + kayit.BonusPuan + (kayit.ProjePuan ?? 0m), 2)));
+                        }
+                    }
+                }
+
+                var aktifKullanici = await _userManager.GetUserAsync(User);
+                if (aktifKullanici != null)
+                {
+                    _context.DenetimKayitlari.Add(new DenetimKaydi
+                    {
+                        KullaniciId = aktifKullanici.Id,
+                        IslemTuru = "TopluBonusKayit",
+                        Aciklama = $"Ders #{id} - Sınav #{hedefSinavId} için toplu bonus güncellemesi kaydedildi.",
+                        Tarih = DateTime.Now
+                    });
+                }
+
+                await _context.SaveChangesAsync();
+                TempData["Basari"] = "Tüm öğrencilerin bonus puanları kaydedildi ve nihai puanlar güncellendi.";
+            }
+
+            if (sonrakiAdimaGec)
+            {
+                return RedirectToAction(nameof(OgrenmeCiktilari), new { id, sinavId = hedefSinavId });
+            }
+
+            return RedirectToAction(nameof(NotDuzenleme), new { id, sinavId = hedefSinavId });
         }
 
         [HttpPost]
@@ -1129,16 +1215,27 @@ namespace SinavBasariAnalizSistemi.Controllers
                 if (kayit != null)
                 {
                     kayit.ProjePuan = Math.Round(projeNotu, 2);
-                    kayit.NihaiPuan = Math.Round(kayit.HamPuan + kayit.BonusPuan + kayit.ProjePuan.Value, 2);
+                    kayit.NihaiPuan = Math.Min(100m, Math.Max(0m, Math.Round(kayit.HamPuan + kayit.BonusPuan + (kayit.ProjePuan ?? 0m), 2)));
                     guncellenenSayisi++;
                 }
+            }
+
+            var aktifKullanici = await _userManager.GetUserAsync(User);
+            if (aktifKullanici != null)
+            {
+                _context.DenetimKayitlari.Add(new DenetimKaydi
+                {
+                    KullaniciId = aktifKullanici.Id,
+                    IslemTuru = "ProjeNotuYukleme",
+                    Aciklama = $"Ders #{id} - Sınav #{hedefSinavId} için {guncellenenSayisi} öğrencinin proje notu yüklendi.",
+                    Tarih = DateTime.Now
+                });
             }
 
             await _context.SaveChangesAsync();
             TempData["Basari"] = $"{guncellenenSayisi} öğrencinin proje notu işlendi ve puanlar güncellendi.";
             return RedirectToAction(nameof(NotDuzenleme), new { id, sinavId = hedefSinavId });
         }
-
 
         private async Task<bool> DerseGoruntulemeYetkiliMiAsync(int dersId)
         {
@@ -1154,19 +1251,184 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             return await _context.DersEgitmenler.AnyAsync(de => de.DersId == dersId && de.KullaniciId == user.Id);
         }
+
+        // 6. ADIM: SINAV ANALİZ & DEĞERLENDİRME RAPORU (GET)
         [HttpGet]
-        public async Task<IActionResult> AnalizRapor(int id, int? sinavId = null, CancellationToken cancellationToken = default)
+        public async Task<IActionResult> AnalizRapor(
+            int id,
+            int? sinavId = null,
+            int? yuksekAdet = null,
+            int? ortaAdet = null,
+            int? dusukAdet = null,
+            CancellationToken cancellationToken = default)
         {
             if (!await DerseGoruntulemeYetkiliMiAsync(id)) return Forbid();
 
-            var rapor = await _raporServisi.RaporVerisiHazirlaAsync(id, sinavId, cancellationToken);
+            var rapor = await _raporServisi.RaporVerisiHazirlaAsync(
+                id, sinavId, yuksekAdet, ortaAdet, dusukAdet, cancellationToken);
+
             if (rapor == null)
             {
                 TempData["Hata"] = "Analiz raporu için ders veya sınav kaydı bulunamadı.";
                 return RedirectToAction("Details", "Dersler", new { id });
             }
 
+            // Madde 11: Öğretim elemanı "Bölüm Başkanlığına Gönder" demeden Bölüm Başkanı ve Dekanlık göremez
+            bool ustYonetimMi = User.IsInRole("BolumBaskani") || User.IsInRole("Dekanlik");
+            bool dersiVerenMi = await DerseIslemYetkiliMiAsync(id);
+            if (ustYonetimMi && !dersiVerenMi && rapor.RaporDurumu != "Gonderildi")
+            {
+                TempData["Hata"] = "Bu sınavın analiz raporu henüz öğretim elemanı tarafından 'Bölüm Başkanlığına Gönder' işlemiyle onaya sunulmamıştır (Durum: Taslak).";
+                return RedirectToAction("Details", "Dersler", new { id });
+            }
+
+            if (string.IsNullOrWhiteSpace(rapor.GenelDegerlendirmeMetni))
+            {
+                rapor.GenelDegerlendirmeMetni = _raporServisi.OtomatikGenelDegerlendirmeTaslagiOlustur(rapor);
+            }
+
+            ViewBag.DersiVerenYetkiliMi = dersiVerenMi;
             return View(rapor);
+        }
+
+        // 6. ADIM: RAPORU BÖLÜM BAŞKANLIĞINA GÖNDERME (Madde 11)
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RaporBolumBaskanliginaGonder(int id, int sinavId)
+        {
+            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+
+            var sinav = await _context.Sinavlar
+                .Include(s => s.Ders)
+                .FirstOrDefaultAsync(s => s.Id == sinavId && s.DersId == id);
+
+            if (sinav == null) return NotFound();
+
+            var user = await _userManager.GetUserAsync(User);
+            if (user != null)
+            {
+                string payload = JsonSerializer.Serialize(new
+                {
+                    Durum = "Gonderildi",
+                    DersId = id,
+                    SinavId = sinavId,
+                    SinavBaslik = sinav.Baslik
+                });
+
+                _context.DenetimKayitlari.Add(new DenetimKaydi
+                {
+                    KullaniciId = user.Id,
+                    IslemTuru = $"SinavRaporDurum_{sinavId}",
+                    Aciklama = payload,
+                    Tarih = DateTime.Now
+                });
+
+                _context.DenetimKayitlari.Add(new DenetimKaydi
+                {
+                    KullaniciId = user.Id,
+                    IslemTuru = "SinavRaporuGonderildi",
+                    Aciklama = $"{sinav.Ders?.DersKodu} - '{sinav.Baslik}' sınav analiz raporu Bölüm Başkanlığı ve Dekanlık erişimine gönderildi.",
+                    Tarih = DateTime.Now
+                });
+
+                await _context.SaveChangesAsync();
+            }
+
+            TempData["Basari"] = $"'{sinav.Baslik}' analiz raporu Bölüm Başkanlığına gönderildi. Artık ilgili yönetim birimleri tarafından görüntülenebilir.";
+            return RedirectToAction(nameof(AnalizRapor), new { id, sinavId });
+        }
+
+        // 6. ADIM: GENEL DEĞERLENDİRME METNİNİ KAYDETME / OTOMATİK YENİLEME (Madde 10)
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> GenelDegerlendirmeKaydet(
+            int id,
+            int sinavId,
+            string? genelDegerlendirmeMetni,
+            bool otomatikOlustur = false)
+        {
+            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+
+            var rapor = await _raporServisi.RaporVerisiHazirlaAsync(id, sinavId);
+            if (rapor == null) return NotFound();
+
+            string kaydedilecekMetin = otomatikOlustur || string.IsNullOrWhiteSpace(genelDegerlendirmeMetni)
+                ? _raporServisi.OtomatikGenelDegerlendirmeTaslagiOlustur(rapor)
+                : genelDegerlendirmeMetni.Trim();
+
+            var user = await _userManager.GetUserAsync(User);
+            if (user != null)
+            {
+                _context.DenetimKayitlari.Add(new DenetimKaydi
+                {
+                    KullaniciId = user.Id,
+                    IslemTuru = $"SinavGenelDegerlendirme_{sinavId}",
+                    Aciklama = kaydedilecekMetin,
+                    Tarih = DateTime.Now
+                });
+                await _context.SaveChangesAsync();
+            }
+
+            TempData["Basari"] = otomatikOlustur
+                ? "Sınav genel değerlendirme taslağı güncel verilerle yeniden oluşturuldu."
+                : "Sınav genel değerlendirme metni kaydedildi.";
+
+            return RedirectToAction(nameof(AnalizRapor), new { id, sinavId });
+        }
+
+        // 6. ADIM: ÖRNEK KÂĞIT SAYI AYARINI KAYDETME (Madde 6)
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> OrnekKagitSayisiGuncelle(
+            int id,
+            int sinavId,
+            int yuksekAdet = 1,
+            int ortaAdet = 1,
+            int dusukAdet = 1)
+        {
+            if (!await DerseIslemYetkiliMiAsync(id)) return Forbid();
+
+            int y = Math.Clamp(yuksekAdet, 0, 10);
+            int o = Math.Clamp(ortaAdet, 0, 10);
+            int d = Math.Clamp(dusukAdet, 0, 10);
+
+            var user = await _userManager.GetUserAsync(User);
+            if (user != null)
+            {
+                _context.DenetimKayitlari.Add(new DenetimKaydi
+                {
+                    KullaniciId = user.Id,
+                    IslemTuru = $"SinavOrnekKagitAyar_{sinavId}",
+                    Aciklama = $"{y},{o},{d}",
+                    Tarih = DateTime.Now
+                });
+                await _context.SaveChangesAsync();
+            }
+
+            return RedirectToAction(nameof(AnalizRapor), new { id, sinavId, yuksekAdet = y, ortaAdet = o, dusukAdet = d });
+        }
+
+        // 6. ADIM: SEÇİLİ ÖRNEK KÂĞITLARI EXCEL İNDİRME (Madde 6)
+        [HttpGet]
+        public async Task<IActionResult> OrnekKagitlarExcelIndir(
+            int id,
+            int? sinavId = null,
+            bool kimlikGizle = false,
+            CancellationToken cancellationToken = default)
+        {
+            if (!await DerseGoruntulemeYetkiliMiAsync(id)) return Forbid();
+
+            var dosya = await _raporServisi.OrnekKagitlarExcelOlusturAsync(id, sinavId, kimlikGizle, cancellationToken);
+            if (dosya == null)
+            {
+                TempData["Hata"] = "Dışa aktarılacak örnek kâğıt verisi bulunamadı.";
+                return RedirectToAction(nameof(AnalizRapor), new { id, sinavId });
+            }
+
+            return File(
+                dosya.Value.Icerik,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                dosya.Value.DosyaAdi);
         }
 
         [HttpGet]

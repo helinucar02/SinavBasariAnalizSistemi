@@ -7,6 +7,7 @@ using SinavBasariAnalizSistemi.Data;
 using SinavBasariAnalizSistemi.Models;
 using System.Globalization;
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace SinavBasariAnalizSistemi.Controllers
@@ -64,7 +65,11 @@ namespace SinavBasariAnalizSistemi.Controllers
         public async Task<IActionResult> Index(
             bool bolognaGetir = false,
             string? bolognaUrl = null,
-            string aktifSekme = "bologna")
+            string aktifSekme = "bologna",
+            string? seciliDonem = null,
+            string? logArama = null,
+            string? logIslemTuru = null,
+            bool logTumunuGoster = false)
         {
             var (user, bolumId) = await GetYetkiliBolumAsync();
             if (user == null || bolumId == null)
@@ -110,6 +115,194 @@ namespace SinavBasariAnalizSistemi.Controllers
             string yil = aktifDonem?.AkademikYil ?? "2026-2027";
             string varsayilanDonemAdi = aktifDonem != null ? $"{yil} - {aktifDonem.Donem}" : $"{yil} - Guz";
 
+            var tumDonemSecenekleri = dersler
+                .Select(d => $"{d.AkademikYil}|{d.Donem}")
+                .Distinct()
+                .OrderByDescending(x => x)
+                .ToList();
+
+            string varsayilanSecim = aktifDonem != null
+                ? $"{aktifDonem.AkademikYil}|{aktifDonem.Donem}"
+                : (tumDonemSecenekleri.FirstOrDefault() ?? "TUMU");
+
+            string etkinDonemFiltresi = string.IsNullOrWhiteSpace(seciliDonem) ? varsayilanSecim : seciliDonem;
+
+            var filtrelenmisDersler = etkinDonemFiltresi == "TUMU"
+                ? dersler
+                : dersler.Where(d => $"{d.AkademikYil}|{d.Donem}" == etkinDonemFiltresi).ToList();
+
+            // Aktif dönem bölüm derslerinin Rapor Takibi listesi (Madde 11)
+            var aktifDonemBolumDersleri = aktifDonem != null
+                ? dersler.Where(d => d.AkademikYil == aktifDonem.AkademikYil && d.Donem == aktifDonem.Donem).ToList()
+                : dersler;
+
+            var raporDurumLoglari = await _context.DenetimKayitlari
+                .Where(d => d.IslemTuru.StartsWith("RAPOR_DURUM_") || d.IslemTuru.StartsWith("SinavRaporDurum_"))
+                .OrderByDescending(d => d.Tarih)
+                .ToListAsync();
+
+            var raporTalepLoglari = await _context.DenetimKayitlari
+                .Where(d => d.IslemTuru.StartsWith("RAPOR_TALEP_"))
+                .OrderByDescending(d => d.Tarih)
+                .ToListAsync();
+
+            var aktifBolumDersIds = aktifDonemBolumDersleri.Select(d => d.Id).ToList();
+            var tumSinavlar = await _context.Sinavlar
+                .Where(s => aktifBolumDersIds.Contains(s.DersId))
+                .ToListAsync();
+
+            var bolumRaporDurumlari = new List<BolumDersRaporDurumItem>();
+            foreach (var d in aktifDonemBolumDersleri.OrderBy(x => x.DersKodu))
+            {
+                var egitmenler = atamalar
+                    .Where(a => a.DersId == d.Id && !a.YardimciMi && a.Kullanici != null)
+                    .Select(a => a.Kullanici!.AdSoyad)
+                    .ToList();
+                string hocaMetni = egitmenler.Any() ? string.Join(", ", egitmenler) : "Atanmamış";
+
+                var sonTalepLog = raporTalepLoglari.FirstOrDefault(l => l.IslemTuru == $"RAPOR_TALEP_{d.Id}");
+
+                // 1) Sınav bazlı raporlar (SinavRaporDurum_{sinavId})
+                var dersinSinavlari = tumSinavlar.Where(s => s.DersId == d.Id).ToList();
+                bool sinavRaporuEklendi = false;
+
+                foreach (var sinav in dersinSinavlari)
+                {
+                    var sonSinavLog = raporDurumLoglari.FirstOrDefault(l => l.IslemTuru == $"SinavRaporDurum_{sinav.Id}");
+                    if (sonSinavLog != null && !string.IsNullOrWhiteSpace(sonSinavLog.Aciklama))
+                    {
+                        string sDurum = sonSinavLog.Aciklama.Contains("RevizyonIstendi", StringComparison.OrdinalIgnoreCase)
+                            ? "RevizyonIstendi"
+                            : (sonSinavLog.Aciklama.Contains("Gonderildi", StringComparison.OrdinalIgnoreCase) ? "Gonderildi" : "Taslak");
+
+                        bolumRaporDurumlari.Add(new BolumDersRaporDurumItem
+                        {
+                            DersId = d.Id,
+                            DersKodu = d.DersKodu,
+                            DersAdi = $"{d.DersAdi} [{sinav.Tur} Raporu]",
+                            OgretimElemani = hocaMetni,
+                            RaporDurumu = sDurum,
+                            GonderimTarihi = sonSinavLog.Tarih,
+                            SonTalepTarihi = sonTalepLog?.Tarih,
+                            GonderilenSinavId = sinav.Id
+                        });
+                        sinavRaporuEklendi = true;
+                    }
+                }
+
+                // 2) Dönem sonu raporu (RAPOR_DURUM_{dersId})
+                var sonRaporLog = raporDurumLoglari.FirstOrDefault(l => l.IslemTuru == $"RAPOR_DURUM_{d.Id}");
+                string durum = "Taslak";
+                DateTime? gonderimTarihi = null;
+
+                if (sonRaporLog != null && !string.IsNullOrWhiteSpace(sonRaporLog.Aciklama))
+                {
+                    durum = sonRaporLog.Aciklama.Split('|')[0].Trim();
+                    gonderimTarihi = sonRaporLog.Tarih;
+                }
+
+                if (!sinavRaporuEklendi || sonRaporLog != null)
+                {
+                    bolumRaporDurumlari.Add(new BolumDersRaporDurumItem
+                    {
+                        DersId = d.Id,
+                        DersKodu = d.DersKodu,
+                        DersAdi = sonRaporLog != null ? $"{d.DersAdi} [Dönem Sonu]" : d.DersAdi,
+                        OgretimElemani = hocaMetni,
+                        RaporDurumu = durum,
+                        GonderimTarihi = gonderimTarihi,
+                        SonTalepTarihi = sonTalepLog?.Tarih,
+                        GonderilenSinavId = null
+                    });
+                }
+            }
+
+            // Bekleyen Bologna hoca kayıtlarını sözlük olarak oku
+            var bekleyenHocaMap = new Dictionary<int, string>();
+            var bekleyenLoglar = await _context.DenetimKayitlari
+                .Where(dk => dk.IslemTuru.StartsWith("BOLOGNA_BEKLEYEN_HOCA_"))
+                .ToListAsync();
+
+            foreach (var bl in bekleyenLoglar)
+            {
+                string idStr = bl.IslemTuru.Replace("BOLOGNA_BEKLEYEN_HOCA_", "");
+                if (int.TryParse(idStr, out int dId))
+                {
+                    bekleyenHocaMap[dId] = bl.Aciklama ?? string.Empty;
+                }
+            }
+
+            // Dış fakülte ders taleplerini oku
+            var bekleyenTalepler = new List<DisFakulteTalepItem>();
+            var talepLoglari = await _context.DenetimKayitlari
+                .Where(dk => dk.IslemTuru == "DIS_FAKULTE_DERS_TALEBI" && dk.Aciklama != null && dk.Aciklama.StartsWith("BEKLIYOR|"))
+                .OrderByDescending(dk => dk.Tarih)
+                .ToListAsync();
+
+            foreach (var t in talepLoglari)
+            {
+                var p = t.Aciklama!.Split('|');
+                if (p.Length >= 8)
+                {
+                    bekleyenTalepler.Add(new DisFakulteTalepItem
+                    {
+                        LogId = t.Id,
+                        KullaniciId = t.KullaniciId ?? "",
+                        FakulteAdi = p[1],
+                        BolumAdi = p[2],
+                        DersKodu = p[3],
+                        DersAdi = p[4],
+                        Kredi = int.TryParse(p[5], out int kr) ? kr : 3,
+                        Akts = int.TryParse(p[6], out int ak) ? ak : 5,
+                        TalepEdenAdSoyad = p[7],
+                        Tarih = t.Tarih
+                    });
+                }
+            }
+
+            // Bölüm Başkanının kendi bölümündeki kullanıcıların ve derslerin işlem kayıtları (Madde 8)
+            var bolumKullaniciIdleri = tumKullanicilar
+                .Where(k => k.BolumId == bolumId || k.Id == user.Id)
+                .Select(k => k.Id)
+                .Union(atamalar.Select(a => a.KullaniciId))
+                .ToHashSet();
+
+            var bolumDersRaporTurleri = dersIds
+                .SelectMany(id => new[] { $"RAPOR_DURUM_{id}", $"RAPOR_TALEP_{id}" })
+                .ToHashSet();
+
+            var temelBolumLogSorgu = _context.DenetimKayitlari
+                .Include(dk => dk.Kullanici)
+                .Where(dk =>
+                    !dk.IslemTuru.StartsWith("BOLOGNA_BEKLEYEN_HOCA_") &&
+                    ((dk.KullaniciId != null && bolumKullaniciIdleri.Contains(dk.KullaniciId)) ||
+                     bolumDersRaporTurleri.Contains(dk.IslemTuru)));
+
+            var kendiIslemTurleri = await temelBolumLogSorgu
+                .Select(dk => dk.IslemTuru)
+                .Distinct()
+                .OrderBy(x => x)
+                .ToListAsync();
+
+            var kendiLogSorgu = temelBolumLogSorgu.AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(logIslemTuru))
+                kendiLogSorgu = kendiLogSorgu.Where(dk => dk.IslemTuru == logIslemTuru);
+
+            if (!string.IsNullOrWhiteSpace(logArama))
+            {
+                string q = logArama.Trim().ToLower();
+                kendiLogSorgu = kendiLogSorgu.Where(dk =>
+                    (dk.Aciklama != null && dk.Aciklama.ToLower().Contains(q)) ||
+                    (dk.Kullanici != null && dk.Kullanici.AdSoyad.ToLower().Contains(q)));
+            }
+
+            int kendiToplamLog = await kendiLogSorgu.CountAsync();
+            var siraliKendiLoglar = kendiLogSorgu.OrderByDescending(dk => dk.Tarih);
+            var kendiLoglari = logTumunuGoster
+                ? await siraliKendiLoglar.ToListAsync()
+                : await siraliKendiLoglar.Take(30).ToListAsync();
+
             var model = new BolumYonetimViewModel
             {
                 BolumAdi = bolum?.Ad ?? "Bölüm",
@@ -117,8 +310,19 @@ namespace SinavBasariAnalizSistemi.Controllers
                 BolognaUrl = hedefUrl,
                 AktifSekme = bolognaGetir ? "bologna" : aktifSekme,
                 Kullanicilar = kullaniciListesi,
-                Dersler = dersler,
+                Dersler = filtrelenmisDersler,
+                DonemSecenekleri = tumDonemSecenekleri,
+                SeciliDonemFiltresi = etkinDonemFiltresi,
                 Atamalar = atamalar,
+                DersRaporDurumlari = bolumRaporDurumlari,
+                BekleyenBolognaHocalari = bekleyenHocaMap,
+                DisFakulteTalepleri = bekleyenTalepler,
+                KendiLoglari = kendiLoglari,
+                KendiIslemTurleri = kendiIslemTurleri,
+                LogSeciliIslemTuru = logIslemTuru ?? string.Empty,
+                LogAramaMetni = logArama ?? string.Empty,
+                LogTumunuGoster = logTumunuGoster,
+                KendiToplamLogSayisi = kendiToplamLog,
                 BolognaOnizlemeAktif = bolognaGetir
             };
 
@@ -150,6 +354,8 @@ namespace SinavBasariAnalizSistemi.Controllers
                             .ToList()
                         : new List<string>();
 
+                    var eslesenKullanici = KullaniciIsimleBul(tumKullanicilar, bDers.OgretimElemaniAdi);
+
                     model.BolognaKarsilastirma.Add(new BolognaKarsilastirmaItem
                     {
                         DersKodu = bDers.DersKodu,
@@ -158,6 +364,9 @@ namespace SinavBasariAnalizSistemi.Controllers
                         Yariyil = bDers.Yariyil,
                         HedefDonemEtiketi = $"{yil} ({hedefDonem})",
                         Akts = bDers.Akts,
+                        OgretimElemaniAdi = string.IsNullOrWhiteSpace(bDers.OgretimElemaniAdi) ? "Bologna'da Belirtilmemiş" : bDers.OgretimElemaniAdi,
+                        SistemdeEslestiMi = eslesenKullanici != null,
+                        EslesenKullaniciAdi = eslesenKullanici?.AdSoyad ?? "",
                         YeniCiktilar = yeniCiktiMetinleri.Any()
                             ? string.Join(" | ", yeniCiktiMetinleri)
                             : "Çıktı ayrıştırılamadı (onay sonrası manuel eklenebilir)",
@@ -170,6 +379,206 @@ namespace SinavBasariAnalizSistemi.Controllers
             }
 
             return View(model);
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RaporTalepEt(int dersId, string? talepNotu)
+        {
+            var (yetkili, bolumId) = await GetYetkiliBolumAsync();
+            if (yetkili == null || bolumId == null) return Forbid();
+
+            var ders = await _context.Dersler
+                .Include(d => d.Bolum)
+                .FirstOrDefaultAsync(d => d.Id == dersId && d.BolumId == bolumId);
+
+            if (ders == null) return Forbid();
+
+            string aciklama = string.IsNullOrWhiteSpace(talepNotu)
+                ? $"{ders.DersKodu} - {ders.DersAdi} ({ders.Bolum?.Ad ?? "-"}) dersi için Bölüm Başkanlığı tarafından değerlendirme raporu talep edildi."
+                : $"{ders.DersKodu} - {ders.DersAdi} ({ders.Bolum?.Ad ?? "-"}) dersi için Bölüm Başkanlığı rapor talebi: {talepNotu.Trim()}";
+
+            _context.DenetimKayitlari.Add(new DenetimKaydi
+            {
+                KullaniciId = yetkili.Id,
+                IslemTuru = $"RAPOR_TALEP_{dersId}",
+                Aciklama = aciklama,
+                Tarih = DateTime.Now
+            });
+            await _context.SaveChangesAsync();
+
+            TempData["Basari"] = $"{ders.DersKodu} dersi için rapor talebi öğretim elemanına iletildi.";
+            return RedirectToAction(nameof(Index), new { aktifSekme = "raporlar" });
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RaporRevizyonIste(int dersId, int? sinavId, string? revizyonNotu)
+        {
+            var (yetkili, bolumId) = await GetYetkiliBolumAsync();
+            if (yetkili == null || bolumId == null) return Forbid();
+
+            var ders = await _context.Dersler
+                .Include(d => d.Bolum)
+                .FirstOrDefaultAsync(d => d.Id == dersId && d.BolumId == bolumId);
+
+            if (ders == null) return Forbid();
+
+            string islemKodu = sinavId.HasValue
+                ? $"SinavRaporDurum_{sinavId.Value}"
+                : $"RAPOR_DURUM_{dersId}";
+
+            string aciklama = string.IsNullOrWhiteSpace(revizyonNotu)
+                ? $"RevizyonIstendi | {ders.DersKodu} - {ders.DersAdi} raporu için Bölüm Başkanlığı tarafından revizyon istendi."
+                : $"RevizyonIstendi | {ders.DersKodu} - {ders.DersAdi} revizyon notu: {revizyonNotu.Trim()}";
+
+            _context.DenetimKayitlari.Add(new DenetimKaydi
+            {
+                KullaniciId = yetkili.Id,
+                IslemTuru = islemKodu,
+                Aciklama = aciklama,
+                Tarih = DateTime.Now
+            });
+            await _context.SaveChangesAsync();
+
+            TempData["Basari"] = $"{ders.DersKodu} dersi raporu için revizyon talebi gönderildi.";
+            return RedirectToAction(nameof(Index), new { aktifSekme = "raporlar" });
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> KendiLoglariPdf(string? logArama = null, string? logIslemTuru = null)
+        {
+            var (user, bolumId) = await GetYetkiliBolumAsync();
+            if (user == null || bolumId == null) return Forbid();
+
+            var dersIds = await _context.Dersler
+                .Where(d => d.BolumId == bolumId)
+                .Select(d => d.Id)
+                .ToListAsync();
+
+            var bolumKullaniciIdleri = await _userManager.Users
+                .Where(k => k.BolumId == bolumId || k.Id == user.Id)
+                .Select(k => k.Id)
+                .ToListAsync();
+
+            var atananIds = await _context.DersEgitmenler
+                .Where(de => dersIds.Contains(de.DersId))
+                .Select(de => de.KullaniciId)
+                .ToListAsync();
+
+            var yetkiliKullaniciSet = bolumKullaniciIdleri.Union(atananIds).ToHashSet();
+            var bolumDersRaporTurleri = dersIds
+                .SelectMany(id => new[] { $"RAPOR_DURUM_{id}", $"RAPOR_TALEP_{id}" })
+                .ToHashSet();
+
+            var sorgu = _context.DenetimKayitlari
+                .Include(dk => dk.Kullanici)
+                .Where(dk =>
+                    !dk.IslemTuru.StartsWith("BOLOGNA_BEKLEYEN_HOCA_") &&
+                    ((dk.KullaniciId != null && yetkiliKullaniciSet.Contains(dk.KullaniciId)) ||
+                     bolumDersRaporTurleri.Contains(dk.IslemTuru)))
+                .AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(logIslemTuru))
+                sorgu = sorgu.Where(dk => dk.IslemTuru == logIslemTuru);
+
+            if (!string.IsNullOrWhiteSpace(logArama))
+            {
+                string q = logArama.Trim().ToLower();
+                sorgu = sorgu.Where(dk =>
+                    (dk.Aciklama != null && dk.Aciklama.ToLower().Contains(q)) ||
+                    (dk.Kullanici != null && dk.Kullanici.AdSoyad.ToLower().Contains(q)));
+            }
+
+            var kayitlar = await sorgu.OrderByDescending(dk => dk.Tarih).ToListAsync();
+            var pdfBytes = LoglarPdfOlustur(kayitlar, user.AdSoyad, logIslemTuru, logArama);
+            return File(pdfBytes, "application/pdf", $"BolumBaskanligi_IslemKayitlari_{DateTime.Now:yyyyMMdd_HHmm}.pdf");
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DisFakulteTalepIslem(int logId, bool onayla)
+        {
+            var (yetkili, bolumId) = await GetYetkiliBolumAsync();
+            if (yetkili == null || bolumId == null) return Forbid();
+
+            var kayit = await _context.DenetimKayitlari.FindAsync(logId);
+            if (kayit == null || string.IsNullOrWhiteSpace(kayit.Aciklama) || !kayit.Aciklama.StartsWith("BEKLIYOR|"))
+            {
+                TempData["Hata"] = "Talep kaydı bulunamadı veya daha önce işleme alınmış.";
+                return RedirectToAction(nameof(Index), new { aktifSekme = "dersler" });
+            }
+
+            var p = kayit.Aciklama.Split('|');
+            if (p.Length < 8) return BadRequest();
+
+            string fakulteAdi = p[1];
+            string bolumAdi = p[2];
+            string dersKodu = p[3];
+            string dersAdi = p[4];
+            int kredi = int.TryParse(p[5], out int kr) ? kr : 3;
+            int akts = int.TryParse(p[6], out int ak) ? ak : 5;
+
+            if (onayla)
+            {
+                var aktifDonem = await _context.AkademikDonemler.FirstOrDefaultAsync(ad => ad.AktifMi && !ad.ArsivlendiMi);
+                string yil = aktifDonem?.AkademikYil ?? "2026-2027";
+                Donem donem = aktifDonem?.Donem ?? Donem.Guz;
+
+                var mevcutDers = await _context.Dersler.FirstOrDefaultAsync(d =>
+                    d.DersKodu == dersKodu && d.AkademikYil == yil && d.Donem == donem);
+
+                if (mevcutDers == null)
+                {
+                    mevcutDers = new Ders
+                    {
+                        DersKodu = dersKodu,
+                        DersAdi = $"{dersAdi} ({fakulteAdi} - {bolumAdi})",
+                        AkademikYil = yil,
+                        Donem = donem,
+                        Yariyil = donem == Donem.Bahar ? 2 : 1,
+                        Kredi = kredi,
+                        Akts = akts,
+                        BolumId = bolumId,
+                        AkademikDonemId = aktifDonem?.Id
+                    };
+                    _context.Dersler.Add(mevcutDers);
+                    await _context.SaveChangesAsync();
+                }
+
+                if (!string.IsNullOrWhiteSpace(kayit.KullaniciId))
+                {
+                    bool zatenAtanmis = await _context.DersEgitmenler.AnyAsync(de =>
+                        de.DersId == mevcutDers.Id && de.KullaniciId == kayit.KullaniciId);
+                    if (!zatenAtanmis)
+                    {
+                        _context.DersEgitmenler.Add(new DersEgitmen
+                        {
+                            DersId = mevcutDers.Id,
+                            KullaniciId = kayit.KullaniciId,
+                            YardimciMi = false,
+                            AtamaTarihi = DateTime.Now
+                        });
+                    }
+                }
+
+                kayit.Aciklama = "ONAYLANDI|" + string.Join("|", p.Skip(1));
+                _context.DenetimKayitlari.Add(new DenetimKaydi
+                {
+                    KullaniciId = yetkili.Id,
+                    IslemTuru = "DisFakulteDersOnay",
+                    Aciklama = $"{dersKodu} - {dersAdi} ({fakulteAdi}) dış fakülte ders talebi onaylandı ve öğretim üyesine atandı."
+                });
+                TempData["Basari"] = $"{dersKodu} dış fakülte ders talebi onaylandı.";
+            }
+            else
+            {
+                kayit.Aciklama = "REDDEDILDI|" + string.Join("|", p.Skip(1));
+                TempData["Basari"] = $"{dersKodu} dış fakülte ders talebi reddedildi.";
+            }
+
+            await _context.SaveChangesAsync();
+            return RedirectToAction(nameof(Index), new { aktifSekme = "dersler" });
         }
 
         [HttpPost]
@@ -212,15 +621,47 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             await _userManager.UpdateAsync(hedef);
 
+            var bekleyenBolognaKayitlari = await _context.DenetimKayitlari
+                .Where(dk => dk.IslemTuru.StartsWith("BOLOGNA_BEKLEYEN_HOCA_"))
+                .ToListAsync();
+
+            int otomatikBaglananDers = 0;
+            foreach (var bk in bekleyenBolognaKayitlari)
+            {
+                if (KullaniciIsimleBul(new List<ApplicationUser> { hedef }, bk.Aciklama) != null)
+                {
+                    string idStr = bk.IslemTuru.Replace("BOLOGNA_BEKLEYEN_HOCA_", "");
+                    if (int.TryParse(idStr, out int dId))
+                    {
+                        bool varMi = await _context.DersEgitmenler.AnyAsync(de => de.DersId == dId && de.KullaniciId == hedef.Id);
+                        if (!varMi)
+                        {
+                            _context.DersEgitmenler.Add(new DersEgitmen
+                            {
+                                DersId = dId,
+                                KullaniciId = hedef.Id,
+                                YardimciMi = false,
+                                AtamaTarihi = DateTime.Now
+                            });
+                            otomatikBaglananDers++;
+                        }
+                        _context.DenetimKayitlari.Remove(bk);
+                    }
+                }
+            }
+
             _context.DenetimKayitlari.Add(new DenetimKaydi
             {
                 KullaniciId = yetkili.Id,
                 IslemTuru = "RolAtama",
-                Aciklama = $"{hedef.AdSoyad} ({hedef.Email}) kullanıcısına {rol} rolü atandı."
+                Aciklama = $"{hedef.AdSoyad} ({hedef.Email}) kullanıcısına {rol} rolü atandı." +
+                           (otomatikBaglananDers > 0 ? $" Bologna eşleşmesiyle {otomatikBaglananDers} ders otomatik bağlandı." : "")
             });
             await _context.SaveChangesAsync();
 
-            TempData["Basari"] = $"{hedef.AdSoyad} için rol güncellendi.";
+            TempData["Basari"] = otomatikBaglananDers > 0
+                ? $"{hedef.AdSoyad} için rol güncellendi ve Bologna'daki {otomatikBaglananDers} dersi otomatik atandı."
+                : $"{hedef.AdSoyad} için rol güncellendi.";
             return RedirectToAction(nameof(Index), new { aktifSekme = "kullanicilar" });
         }
 
@@ -235,6 +676,15 @@ namespace SinavBasariAnalizSistemi.Controllers
             var ders = await _context.Dersler.FirstOrDefaultAsync(d => d.Id == dersId && d.BolumId == bolumId);
             if (ders == null)
                 return Forbid();
+
+            bool bolognaHocasiVar = await _context.DenetimKayitlari
+                .AnyAsync(dk => dk.IslemTuru == $"BOLOGNA_BEKLEYEN_HOCA_{dersId}");
+
+            if (bolognaHocasiVar && !yardimciMi)
+            {
+                TempData["Hata"] = "Bu dersin sorumlu öğretim elemanı Bologna bilgi paketinde tanımlıdır; elle sorumlu ataması yapılamaz.";
+                return RedirectToAction(nameof(Index), new { aktifSekme = "dersler" });
+            }
 
             var mevcut = await _context.DersEgitmenler
                 .FirstOrDefaultAsync(de => de.DersId == dersId && de.KullaniciId == egitmenId);
@@ -324,8 +774,10 @@ namespace SinavBasariAnalizSistemi.Controllers
             var aktifDonem = await _context.AkademikDonemler
                 .FirstOrDefaultAsync(ad => ad.AktifMi && !ad.ArsivlendiMi);
             string yil = aktifDonem?.AkademikYil ?? "2026-2027";
+            var tumKullanicilar = await _userManager.Users.ToListAsync();
 
-            int temizlenenPasifCiktiSayisi = 0;
+            int otomatikAtananHocaSayisi = 0;
+            int kayitBekleyenHocaSayisi = 0;
 
             foreach (var bDers in bolognaDersleri)
             {
@@ -362,10 +814,53 @@ namespace SinavBasariAnalizSistemi.Controllers
                     ders.BolumId = bolumId;
                 }
 
+                string bekleyenTur = $"BOLOGNA_BEKLEYEN_HOCA_{ders.Id}";
+                var mevcutBekleyen = await _context.DenetimKayitlari
+                    .FirstOrDefaultAsync(dk => dk.IslemTuru == bekleyenTur);
+
+                var eslesenKullanici = KullaniciIsimleBul(tumKullanicilar, bDers.OgretimElemaniAdi);
+                if (eslesenKullanici != null)
+                {
+                    bool zatenAtanmis = await _context.DersEgitmenler.AnyAsync(de =>
+                        de.DersId == ders.Id && de.KullaniciId == eslesenKullanici.Id);
+                    if (!zatenAtanmis)
+                    {
+                        _context.DersEgitmenler.Add(new DersEgitmen
+                        {
+                            DersId = ders.Id,
+                            KullaniciId = eslesenKullanici.Id,
+                            YardimciMi = false,
+                            AtamaTarihi = DateTime.Now
+                        });
+                        otomatikAtananHocaSayisi++;
+                    }
+                    if (mevcutBekleyen != null)
+                    {
+                        _context.DenetimKayitlari.Remove(mevcutBekleyen);
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(bDers.OgretimElemaniAdi))
+                {
+                    if (mevcutBekleyen == null)
+                    {
+                        _context.DenetimKayitlari.Add(new DenetimKaydi
+                        {
+                            KullaniciId = yetkili.Id,
+                            IslemTuru = bekleyenTur,
+                            Aciklama = bDers.OgretimElemaniAdi.Trim(),
+                            Tarih = DateTime.Now
+                        });
+                    }
+                    else
+                    {
+                        mevcutBekleyen.Aciklama = bDers.OgretimElemaniAdi.Trim();
+                    }
+                    kayitBekleyenHocaSayisi++;
+                }
+
                 var pasifCiktilar = ders.OgrenmeCiktilari.Where(o => !o.AktifMi).ToList();
                 if (pasifCiktilar.Any())
                 {
-                    temizlenenPasifCiktiSayisi += pasifCiktilar.Count;
                     _context.OgrenmeCiktilari.RemoveRange(pasifCiktilar);
                 }
 
@@ -415,7 +910,7 @@ namespace SinavBasariAnalizSistemi.Controllers
             {
                 KullaniciId = yetkili.Id,
                 IslemTuru = "BolognaAktarim",
-                Aciklama = $"Bologna'dan {bolognaDersleri.Count} ders ({yil}) onaylanarak aktarıldı ({temizlenenPasifCiktiSayisi} eski pasif çıktı temizlendi)."
+                Aciklama = $"Bologna'dan {bolognaDersleri.Count} ders ({yil}) onaylanarak aktarıldı ({otomatikAtananHocaSayisi} doğrudan atandı, {kayitBekleyenHocaSayisi} kayıt bekliyor)."
             });
 
             await _context.SaveChangesAsync();
@@ -423,8 +918,134 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             _cache.Remove(GetCacheKey(yetkili.Id, bolumId.Value));
 
-            TempData["Basari"] = $"{bolognaDersleri.Count} ders ve öğrenim çıktıları ({yil}) onaylanarak kaydedildi. ({temizlenenPasifCiktiSayisi} eski pasif kayıt temizlendi)";
+            TempData["Basari"] = $"{bolognaDersleri.Count} ders ({yil}) kaydedildi. {otomatikAtananHocaSayisi} derse öğretim elemanı doğrudan atandı; {kayitBekleyenHocaSayisi} dersin Bologna hocası sisteme kayıt olup onaylandığında otomatik eşleştirilecek.";
             return RedirectToAction(nameof(Index), new { aktifSekme = "dersler" });
+        }
+
+        private static byte[] LoglarPdfOlustur(List<DenetimKaydi> kayitlar, string kullaniciAdSoyad, string? islemTuru, string? arama)
+        {
+            var satirlar = new List<string>
+            {
+                "SELCUK UNIVERSITESI TEKNOLOJI FAKULTESI",
+                "BOLUM BASKANLIGI VE BOLUM ISLEM KAYITLARI RAPORU",
+                $"Yetkili: {PdfTemizle(kullaniciAdSoyad)} | Tarih: {DateTime.Now:dd.MM.yyyy HH:mm} | Toplam: {kayitlar.Count}",
+                $"Filtre: Islem={(string.IsNullOrWhiteSpace(islemTuru) ? "Tumu" : islemTuru)}, Arama={(string.IsNullOrWhiteSpace(arama) ? "-" : PdfTemizle(arama))}",
+                new string('-', 95)
+            };
+
+            foreach (var k in kayitlar)
+            {
+                string kullanici = PdfTemizle(k.Kullanici?.AdSoyad ?? "Sistem");
+                string tur = PdfTemizle(k.IslemTuru);
+                string aciklama = PdfTemizle(k.Aciklama);
+                string tam = $"{k.Tarih:dd.MM.yyyy HH:mm} | {kullanici} | [{tur}] {aciklama}";
+
+                for (int i = 0; i < tam.Length; i += 95)
+                {
+                    int len = Math.Min(95, tam.Length - i);
+                    satirlar.Add((i == 0 ? "" : "   ") + tam.Substring(i, len));
+                }
+            }
+
+            if (kayitlar.Count == 0)
+                satirlar.Add("Secili filtreye uygun islem kaydi bulunamadi.");
+
+            const int sayfaBasinaSatir = 46;
+            var sayfalar = satirlar
+                .Select((s, idx) => new { s, idx })
+                .GroupBy(x => x.idx / sayfaBasinaSatir)
+                .Select(g => g.Select(x => x.s).ToList())
+                .ToList();
+
+            var objeler = new List<string>();
+            int pageCount = sayfalar.Count;
+            int firstPageObj = 3;
+            int fontObj = firstPageObj + pageCount * 2;
+
+            objeler.Add("<< /Type /Catalog /Pages 2 0 R >>");
+            var kids = string.Join(" ", Enumerable.Range(0, pageCount).Select(i => $"{firstPageObj + i * 2} 0 R"));
+            objeler.Add($"<< /Type /Pages /Kids [ {kids} ] /Count {pageCount} >>");
+
+            for (int i = 0; i < pageCount; i++)
+            {
+                int pageObjId = firstPageObj + i * 2;
+                int contentObjId = pageObjId + 1;
+                objeler.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 {fontObj} 0 R >> >> /Contents {contentObjId} 0 R >>");
+
+                var sb = new StringBuilder();
+                sb.AppendLine("BT\n/F1 9 Tf\n36 804 Td\n15 TL");
+                foreach (var line in sayfalar[i])
+                {
+                    string escaped = line.Replace("\\", "\\\\").Replace("(", "\\(").Replace(")", "\\)");
+                    sb.AppendLine($"({escaped}) Tj\nT*");
+                }
+                sb.AppendLine($"(Sayfa {i + 1} / {pageCount}) Tj\nET");
+
+                byte[] streamBytes = Encoding.ASCII.GetBytes(sb.ToString());
+                objeler.Add($"<< /Length {streamBytes.Length} >>\nstream\n{sb}endstream");
+            }
+
+            objeler.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+
+            using var ms = new MemoryStream();
+            void WriteAscii(string text)
+            {
+                var b = Encoding.ASCII.GetBytes(text);
+                ms.Write(b, 0, b.Length);
+            }
+
+            WriteAscii("%PDF-1.4\n");
+            var offsets = new List<long> { 0 };
+            for (int i = 0; i < objeler.Count; i++)
+            {
+                offsets.Add(ms.Position);
+                WriteAscii($"{i + 1} 0 obj\n{objeler[i]}\nendobj\n");
+            }
+
+            long xrefPos = ms.Position;
+            WriteAscii($"xref\n0 {objeler.Count + 1}\n0000000000 65535 f \n");
+            for (int i = 1; i <= objeler.Count; i++)
+                WriteAscii($"{offsets[i]:D10} 00000 n \n");
+
+            WriteAscii($"trailer\n<< /Size {objeler.Count + 1} /Root 1 0 R >>\nstartxref\n{xrefPos}\n%%EOF");
+            return ms.ToArray();
+        }
+
+        private static string PdfTemizle(string? metin)
+        {
+            if (string.IsNullOrWhiteSpace(metin)) return "-";
+            return metin
+                .Replace('ğ', 'g').Replace('Ğ', 'G')
+                .Replace('ü', 'u').Replace('Ü', 'U')
+                .Replace('ş', 's').Replace('Ş', 'S')
+                .Replace('ı', 'i').Replace('İ', 'I')
+                .Replace('ö', 'o').Replace('Ö', 'O')
+                .Replace('ç', 'c').Replace('Ç', 'C');
+        }
+
+        private static ApplicationUser? KullaniciIsimleBul(List<ApplicationUser> kullanicilar, string? bolognaHocaAdi)
+        {
+            if (string.IsNullOrWhiteSpace(bolognaHocaAdi)) return null;
+
+            string temizBologna = UnvanTemizle(bolognaHocaAdi);
+            if (temizBologna.Length < 4) return null;
+
+            return kullanicilar.FirstOrDefault(u =>
+            {
+                string temizUser = UnvanTemizle(u.AdSoyad);
+                return !string.IsNullOrWhiteSpace(temizUser) &&
+                       (temizUser.Equals(temizBologna, StringComparison.OrdinalIgnoreCase) ||
+                        temizBologna.Contains(temizUser, StringComparison.OrdinalIgnoreCase) ||
+                        temizUser.Contains(temizBologna, StringComparison.OrdinalIgnoreCase));
+            });
+        }
+
+        private static string UnvanTemizle(string? ad)
+        {
+            if (string.IsNullOrWhiteSpace(ad)) return string.Empty;
+            string s = Regex.Replace(ad, @"\b(Prof\.|Doç\.|Dr\.|Öğr\.|Gör\.|Arş\.|Üyesi|Yrd\.)\b", " ", RegexOptions.IgnoreCase);
+            s = s.Replace(".", " ").Replace(",", " ");
+            return Regex.Replace(s, @"\s+", " ").Trim().ToLower(new CultureInfo("tr-TR"));
         }
 
         private static async Task<(List<BolognaKaynakDers> dersler, bool canliMi, string mesaj)> BolognaVerisiCekAsync(string anaUrl)
@@ -441,6 +1062,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                     return (new List<BolognaKaynakDers>(), false, "Bologna ders tablosu okunamadı.");
 
                 int ciktiBulunanDers = 0;
+                int hocaBulunanDers = 0;
                 using var semaphore = new SemaphoreSlim(6);
 
                 var gorevler = dersler.Select(async d =>
@@ -454,6 +1076,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                         if (!string.IsNullOrWhiteSpace(detayHtml))
                         {
                             d.Ciktilar = DetayHtmlindenCiktilariAyristir(detayHtml);
+                            d.OgretimElemaniAdi = DetayHtmlindenHocaAyristir(detayHtml);
 
                             var donemMatch = Regex.Match(
                                 detayHtml,
@@ -481,10 +1104,11 @@ namespace SinavBasariAnalizSistemi.Controllers
 
                         if (d.Ciktilar.Any())
                             Interlocked.Increment(ref ciktiBulunanDers);
+                        if (!string.IsNullOrWhiteSpace(d.OgretimElemaniAdi))
+                            Interlocked.Increment(ref hocaBulunanDers);
                     }
                     catch
                     {
-                        // Tekil ders detayı çekilemezse ders kaydı korunur
                     }
                     finally
                     {
@@ -493,12 +1117,60 @@ namespace SinavBasariAnalizSistemi.Controllers
                 });
 
                 await Task.WhenAll(gorevler);
-                return (dersler, true, $"{dersler.Count} ders çekildi ({ciktiBulunanDers} derste çıktı bulundu).");
+                return (dersler, true, $"{dersler.Count} ders çekildi ({ciktiBulunanDers} derste çıktı, {hocaBulunanDers} derste öğretim elemanı bilgisi bulundu).");
             }
             catch (Exception ex)
             {
                 return (new List<BolognaKaynakDers>(), false, $"Bağlantı hatası: {ex.Message}");
             }
+        }
+
+        private static string DetayHtmlindenHocaAyristir(string detayHtml)
+        {
+            if (string.IsNullOrWhiteSpace(detayHtml)) return string.Empty;
+
+            var baslikMatch = Regex.Match(
+                detayHtml,
+                @"DERS\s*(?:ÖĞRETİM|OGRETIM)\s*(?:ÜYELERİ|UYELERI|ELEMANLARI|ELEMANI)",
+                RegexOptions.IgnoreCase);
+
+            if (!baslikMatch.Success) return string.Empty;
+
+            var sonrakiHtml = detayHtml[(baslikMatch.Index + baslikMatch.Length)..];
+            var tbodyMatch = Regex.Match(
+                sonrakiHtml,
+                @"<tbody[^>]*>(.*?)</tbody>",
+                RegexOptions.Singleline | RegexOptions.IgnoreCase);
+
+            if (!tbodyMatch.Success) return string.Empty;
+
+            var hocalar = new List<string>();
+            var satirlar = Regex.Matches(
+                tbodyMatch.Groups[1].Value,
+                @"<tr[^>]*>(.*?)</tr>",
+                RegexOptions.Singleline | RegexOptions.IgnoreCase);
+
+            foreach (Match tr in satirlar)
+            {
+                var hucreler = Regex.Matches(
+                    tr.Groups[1].Value,
+                    @"<td[^>]*>(.*?)</td>",
+                    RegexOptions.Singleline | RegexOptions.IgnoreCase);
+
+                if (hucreler.Count == 0) continue;
+
+                string hamAd = Temizle(hucreler[^1].Groups[1].Value);
+                if (!string.IsNullOrWhiteSpace(hamAd) &&
+                    hamAd != "-" &&
+                    !hamAd.Contains("Bulunmamaktadır", StringComparison.OrdinalIgnoreCase) &&
+                    !hamAd.Contains("Belirtilmemiş", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!hocalar.Contains(hamAd, StringComparer.OrdinalIgnoreCase))
+                        hocalar.Add(hamAd);
+                }
+            }
+
+            return string.Join(", ", hocalar);
         }
 
         private static async Task<string?> DersDetayHtmlGetirAsync(string baseUrl, string refererUrl, BolognaKaynakDers ders)
@@ -700,9 +1372,32 @@ namespace SinavBasariAnalizSistemi.Controllers
         public string BolognaKaynakMesaji { get; set; } = string.Empty;
         public List<KullaniciRolItem> Kullanicilar { get; set; } = new();
         public List<Ders> Dersler { get; set; } = new();
+        public List<string> DonemSecenekleri { get; set; } = new();
+        public string SeciliDonemFiltresi { get; set; } = string.Empty;
         public List<DersEgitmen> Atamalar { get; set; } = new();
+        public List<BolumDersRaporDurumItem> DersRaporDurumlari { get; set; } = new();
+        public Dictionary<int, string> BekleyenBolognaHocalari { get; set; } = new();
+        public List<DisFakulteTalepItem> DisFakulteTalepleri { get; set; } = new();
+        public List<DenetimKaydi> KendiLoglari { get; set; } = new();
+        public List<string> KendiIslemTurleri { get; set; } = new();
+        public string LogSeciliIslemTuru { get; set; } = string.Empty;
+        public string LogAramaMetni { get; set; } = string.Empty;
+        public bool LogTumunuGoster { get; set; }
+        public int KendiToplamLogSayisi { get; set; }
         public bool BolognaOnizlemeAktif { get; set; }
         public List<BolognaKarsilastirmaItem> BolognaKarsilastirma { get; set; } = new();
+    }
+
+    public class BolumDersRaporDurumItem
+    {
+        public int DersId { get; set; }
+        public string DersKodu { get; set; } = string.Empty;
+        public string DersAdi { get; set; } = string.Empty;
+        public string OgretimElemani { get; set; } = string.Empty;
+        public string RaporDurumu { get; set; } = "Taslak";
+        public DateTime? GonderimTarihi { get; set; }
+        public DateTime? SonTalepTarihi { get; set; }
+        public int? GonderilenSinavId { get; set; }
     }
 
     public class KullaniciRolItem
@@ -714,6 +1409,20 @@ namespace SinavBasariAnalizSistemi.Controllers
         public string MevcutRol { get; set; } = string.Empty;
     }
 
+    public class DisFakulteTalepItem
+    {
+        public int LogId { get; set; }
+        public string KullaniciId { get; set; } = string.Empty;
+        public string FakulteAdi { get; set; } = string.Empty;
+        public string BolumAdi { get; set; } = string.Empty;
+        public string DersKodu { get; set; } = string.Empty;
+        public string DersAdi { get; set; } = string.Empty;
+        public int Kredi { get; set; }
+        public int Akts { get; set; }
+        public string TalepEdenAdSoyad { get; set; } = string.Empty;
+        public DateTime Tarih { get; set; }
+    }
+
     public class BolognaKarsilastirmaItem
     {
         public string DersKodu { get; set; } = string.Empty;
@@ -722,6 +1431,9 @@ namespace SinavBasariAnalizSistemi.Controllers
         public int Yariyil { get; set; }
         public string HedefDonemEtiketi { get; set; } = string.Empty;
         public int Akts { get; set; }
+        public string OgretimElemaniAdi { get; set; } = string.Empty;
+        public bool SistemdeEslestiMi { get; set; }
+        public string EslesenKullaniciAdi { get; set; } = string.Empty;
         public string EskiCiktilar { get; set; } = string.Empty;
         public string YeniCiktilar { get; set; } = string.Empty;
         public string Durum { get; set; } = string.Empty;
@@ -733,6 +1445,7 @@ namespace SinavBasariAnalizSistemi.Controllers
         public string DersAdi { get; set; } = string.Empty;
         public int Yariyil { get; set; }
         public int Akts { get; set; }
+        public string OgretimElemaniAdi { get; set; } = string.Empty;
         public string BolognaDersId { get; set; } = string.Empty;
         public string DetayUrl { get; set; } = string.Empty;
         public List<BolognaCiktiItem> Ciktilar { get; set; } = new();

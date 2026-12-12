@@ -33,7 +33,7 @@ namespace SinavBasariAnalizSistemi.Data
         public DbSet<SupheliOptikKaydi> SupheliOptikKayitlari { get; set; } = null!;
         public DbSet<NotDegisiklikLogu> NotDegisiklikLoglari { get; set; } = null!;
         public DbSet<DenetimKaydi> DenetimKayitlari { get; set; } = null!;
-
+        public DbSet<KitapcikSoruEslestirme> KitapcikSoruEslestirmeleri => Set<KitapcikSoruEslestirme>();
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);

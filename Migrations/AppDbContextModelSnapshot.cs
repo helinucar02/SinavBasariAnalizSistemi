@@ -598,6 +598,35 @@ namespace SinavBasariAnalizSistemi.Migrations
                     b.ToTable("HarfNotuAraliklari");
                 });
 
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.KitapcikSoruEslestirme", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AKarsilikSoruNo")
+                        .HasColumnType("int");
+
+                    b.Property<string>("KitapcikHarfi")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)");
+
+                    b.Property<int>("KitapcikSoruNo")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SinavId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SinavId");
+
+                    b.ToTable("KitapcikSoruEslestirmeleri");
+                });
+
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.NotDegisiklikLogu", b =>
                 {
                     b.Property<int>("Id")
@@ -1287,6 +1316,17 @@ namespace SinavBasariAnalizSistemi.Migrations
                         .IsRequired();
 
                     b.Navigation("NotlandirmaKurali");
+                });
+
+            modelBuilder.Entity("SinavBasariAnalizSistemi.Models.KitapcikSoruEslestirme", b =>
+                {
+                    b.HasOne("SinavBasariAnalizSistemi.Models.Sinav", "Sinav")
+                        .WithMany()
+                        .HasForeignKey("SinavId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Sinav");
                 });
 
             modelBuilder.Entity("SinavBasariAnalizSistemi.Models.NotDegisiklikLogu", b =>

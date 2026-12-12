@@ -24,6 +24,7 @@ namespace SinavBasariAnalizSistemi.Services
             string dersAdi,
             IReadOnlyList<Soru> sorular,
             IReadOnlyList<OgrenmeCiktisi> ogrenmeCiktilari,
+            IReadOnlyDictionary<int, IReadOnlyList<SoruGorseli>>? soruGorselleri = null,
             CancellationToken cancellationToken = default);
 
         Task<(List<IyilestirmeOnerisiSatiri> Oneriler, string KullanilanModel)> IyilestirmeOnerileriUretAsync(
@@ -46,8 +47,8 @@ namespace SinavBasariAnalizSistemi.Services
 
         public YapayZekaEslesmeServisi(HttpClient httpClient, IConfiguration configuration)
         {
-            _httpClient = httpClient;
-            _configuration = configuration;
+            _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
+            _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         }
 
         public async Task<(List<SoruEslesmeOnerisi> Oneriler, string KullanilanModel, string DurumMesaji)> EslesmeOnerAsync(
@@ -55,6 +56,7 @@ namespace SinavBasariAnalizSistemi.Services
             string dersAdi,
             IReadOnlyList<Soru> sorular,
             IReadOnlyList<OgrenmeCiktisi> ogrenmeCiktilari,
+            IReadOnlyDictionary<int, IReadOnlyList<SoruGorseli>>? soruGorselleri = null,
             CancellationToken cancellationToken = default)
         {
             if (sorular.Count == 0 || ogrenmeCiktilari.Count == 0)
@@ -63,9 +65,12 @@ namespace SinavBasariAnalizSistemi.Services
             }
 
             string? apiKey = _configuration["YapayZeka:ApiKey"]
+                ?? _configuration["Gemini:ApiKey"]
                 ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
 
-            string modelAdi = _configuration["YapayZeka:Model"] ?? "gemini-2.5-flash";
+            string modelAdi = _configuration["YapayZeka:Model"]
+                ?? _configuration["Gemini:Model"]
+                ?? "gemini-2.5-flash";
 
             if (!string.IsNullOrWhiteSpace(apiKey))
             {
@@ -78,34 +83,38 @@ namespace SinavBasariAnalizSistemi.Services
                         dersAdi,
                         sorular,
                         ogrenmeCiktilari,
+                        soruGorselleri,
                         cancellationToken);
 
                     if (geminiSonuc.Count > 0)
                     {
                         int cokluSoruSayisi = geminiSonuc.GroupBy(x => x.SoruId).Count(g => g.Count() > 1);
+                        int gorselliSoruSayisi = soruGorselleri?.Count(kv => kv.Value.Count > 0) ?? 0;
+                        string gorselNotu = gorselliSoruSayisi > 0 ? $", {gorselliSoruSayisi} görselli soru analiz edildi" : "";
                         return (
                             geminiSonuc,
                             modelAdi.Trim(),
-                            $"Yapay zekâ ({modelAdi.Trim()}) {sorular.Count} soru için eşleştirme önerisi üretti ({cokluSoruSayisi} soruda çoklu ÖÇ dağılımı önerildi)."
+                            $"Yapay zekâ ({modelAdi.Trim()}) {sorular.Count} soru için eşleştirme önerisi üretti ({cokluSoruSayisi} soruda çoklu ÖÇ dağılımı önerildi{gorselNotu})."
                         );
                     }
                 }
                 catch (Exception ex)
                 {
-                    var yedekOneriler = YerelAnalizIleEslestir(sorular, ogrenmeCiktilari, "yerel-yedek-v3");
+                    var yedekOneriler = YerelAnalizIleEslestir(sorular, ogrenmeCiktilari, "yerel-yedek-v4");
+                    int yedekCoklu = yedekOneriler.GroupBy(x => x.SoruId).Count(g => g.Count() > 1);
                     return (
                         yedekOneriler,
-                        "yerel-yedek-v3",
-                        $"API çağrısında sorun oluştu ({ex.Message}); yerel analiz yedeği ile {yedekOneriler.Count} eşleştirme önerildi."
+                        "yerel-yedek-v4",
+                        $"API çağrısında sorun oluştu ({ex.Message}); yerel analiz yedeği ile {sorular.Count} soru ({yedekCoklu} çoklu ÖÇ) eşleştirildi."
                     );
                 }
             }
 
-            var yerelOneriler = YerelAnalizIleEslestir(sorular, ogrenmeCiktilari, "yerel-kural-motoru-v3");
+            var yerelOneriler = YerelAnalizIleEslestir(sorular, ogrenmeCiktilari, "yerel-kural-motoru-v4");
             int yerelCokluSayisi = yerelOneriler.GroupBy(x => x.SoruId).Count(g => g.Count() > 1);
             return (
                 yerelOneriler,
-                "yerel-kural-motoru-v3",
+                "yerel-kural-motoru-v4",
                 $"Yerel analiz motoru ({sorular.Count} soru, {yerelCokluSayisi} soruda çoklu ÖÇ paylaşımı) çalıştı."
             );
         }
@@ -123,9 +132,12 @@ namespace SinavBasariAnalizSistemi.Services
             CancellationToken cancellationToken = default)
         {
             string? apiKey = _configuration["YapayZeka:ApiKey"]
+                ?? _configuration["Gemini:ApiKey"]
                 ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
 
-            string modelAdi = _configuration["YapayZeka:Model"] ?? "gemini-2.5-flash";
+            string modelAdi = _configuration["YapayZeka:Model"]
+                ?? _configuration["Gemini:Model"]
+                ?? "gemini-2.5-flash";
 
             if (!string.IsNullOrWhiteSpace(apiKey))
             {
@@ -166,7 +178,115 @@ namespace SinavBasariAnalizSistemi.Services
                 ciktiOzetleri,
                 soruAnalizleri);
 
-            return (yerel, "SBA Analitik Kural Motoru v2.0");
+            return (yerel, "SBA Analitik Kural Motoru v2.1");
+        }
+
+        private static List<IyilestirmeOnerisiSatiri> YerelIyilestirmeOnerileriUret(
+            Sinav sinav,
+            double sinifOrtalamasi,
+            double standartSapma,
+            double gecmeOrani,
+            double katilimOrani,
+            int eslesmeyenSoruSayisi,
+            IReadOnlyList<CiktiOzetSatiri> ciktiOzetleri,
+            IReadOnlyList<SoruAnalizSatiri> soruAnalizleri)
+        {
+            var oneriler = new List<IyilestirmeOnerisiSatiri>();
+            var tr = new CultureInfo("tr-TR");
+            bool acikUcluAgirlikli = sinav.Sekil == SinavSekli.AcikUclu ||
+                (soruAnalizleri.Count > 0 && soruAnalizleri.All(s => s.AcikUcluMu));
+
+            if (katilimOrani < 80.0)
+            {
+                oneriler.Add(new IyilestirmeOnerisiSatiri
+                {
+                    Oncelik = katilimOrani < 60.0 ? "Kritik" : "Yüksek",
+                    Kategori = "Katılım ve Devam",
+                    Baslik = $"Sınava katılım oranı %{katilimOrani.ToString("0.0", tr)} seviyesinde kaldı",
+                    KanitOzeti = $"Katılım %{katilimOrani.ToString("0.0", tr)}, sınıf ortalaması {sinifOrtalamasi.ToString("0.00", tr)}.",
+                    AksiyonOnerisi = $"{sinav.Baslik} sonrasında sınava girmeyen öğrencilerin mazeret durumlarını netleştirip telafi/danışmanlık planı oluşturun."
+                });
+            }
+
+            var dusukCiktilar = ciktiOzetleri
+                .Where(c => c.SoruSayisi > 0 && !c.EsigiGectiMi)
+                .OrderBy(c => c.BasariOrani)
+                .ToList();
+
+            if (dusukCiktilar.Count > 0)
+            {
+                var enZayif = dusukCiktilar.First();
+                oneriler.Add(new IyilestirmeOnerisiSatiri
+                {
+                    Oncelik = enZayif.BasariOrani < 35.0 ? "Kritik" : "Yüksek",
+                    Kategori = "Öğrenme Çıktısı (ÖÇ)",
+                    Baslik = $"{enZayif.Cikti.Kod} öğrenme çıktısı %{enZayif.Cikti.BasariEsigi.ToString("0", tr)} eşiğinin altında",
+                    KanitOzeti = $"{enZayif.Cikti.Kod} başarı oranı %{enZayif.BasariOrani.ToString("0.0", tr)} ({enZayif.SoruSayisi} soru).",
+                    AksiyonOnerisi = $"{enZayif.Cikti.Kod} ({enZayif.Cikti.Aciklama}) kapsamındaki temel kavramları ders saatinde örnek uygulamalarla pekiştirin."
+                });
+            }
+
+            var enDusukSoru = soruAnalizleri
+                .OrderBy(s => s.BasariOrani)
+                .ThenBy(s => s.AyirtEdicilik)
+                .FirstOrDefault();
+
+            if (enDusukSoru != null)
+            {
+                string soruEtiketi = $"Soru {enDusukSoru.Soru.SoruNo} (%{enDusukSoru.BasariOrani.ToString("0.0", tr)} başarı)";
+                string aksiyon = acikUcluAgirlikli
+                    ? $"Soru {enDusukSoru.Soru.SoruNo} için puanlama kriterlerini ve kısmi puan adımlarını öğrencilerle birlikte gözden geçirin."
+                    : enDusukSoru.AyirtEdicilik < 0.20
+                        ? $"Soru {enDusukSoru.Soru.SoruNo} maddesinde ifade netliğini ve çeldirici dağılımını (r={enDusukSoru.AyirtEdicilik.ToString("0.00", tr)}) inceleyin."
+                        : $"Soru {enDusukSoru.Soru.SoruNo} ile ilişkili konuya yönelik ek soru çözümü düzenleyin.";
+
+                oneriler.Add(new IyilestirmeOnerisiSatiri
+                {
+                    Oncelik = enDusukSoru.BasariOrani < 35.0 ? "Yüksek" : "Orta",
+                    Kategori = "Soru / Madde Analizi",
+                    Baslik = $"En düşük performans {soruEtiketi} sorusunda görüldü",
+                    KanitOzeti = $"p={enDusukSoru.MaddeGucluk.ToString("0.00", tr)}, r={enDusukSoru.AyirtEdicilik.ToString("0.00", tr)}.",
+                    AksiyonOnerisi = aksiyon
+                });
+            }
+
+            if (standartSapma >= 20.0)
+            {
+                oneriler.Add(new IyilestirmeOnerisiSatiri
+                {
+                    Oncelik = "Orta",
+                    Kategori = "Sınıf İçi Dağılım",
+                    Baslik = $"Öğrenci puanları geniş bir aralığa yayıldı (Std. Sapma: {standartSapma.ToString("0.00", tr)})",
+                    KanitOzeti = $"Ortalama {sinifOrtalamasi.ToString("0.00", tr)}, standart sapma {standartSapma.ToString("0.00", tr)}, geçme oranı %{gecmeOrani.ToString("0.0", tr)}.",
+                    AksiyonOnerisi = "Temel ve ileri düzey sorular arasındaki geçişi kademelendirerek farklı hazırbulunuşluktaki öğrencileri destekleyin."
+                });
+            }
+
+            if (eslesmeyenSoruSayisi > 0)
+            {
+                oneriler.Add(new IyilestirmeOnerisiSatiri
+                {
+                    Oncelik = "Orta",
+                    Kategori = "Matris Tamlığı",
+                    Baslik = $"{eslesmeyenSoruSayisi} soru henüz ÖÇ ile eşleştirilmedi",
+                    KanitOzeti = $"Eşleşmeyen soru adedi: {eslesmeyenSoruSayisi}.",
+                    AksiyonOnerisi = "5. adımdan kalan soruları ilgili öğrenme çıktılarına bağlayarak ÖÇ raporunu tam kapsamlı hale getirin."
+                });
+            }
+
+            if (oneriler.Count == 0)
+            {
+                oneriler.Add(new IyilestirmeOnerisiSatiri
+                {
+                    Oncelik = "Olumlu",
+                    Kategori = "Genel Başarı",
+                    Baslik = $"Sınav performansı dengeli (Ortalama: {sinifOrtalamasi.ToString("0.00", tr)})",
+                    KanitOzeti = $"Geçme oranı %{gecmeOrani.ToString("0.0", tr)}, katılım %{katilimOrani.ToString("0.0", tr)}.",
+                    AksiyonOnerisi = "Mevcut soru dengesini koruyarak bir sonraki değerlendirmede en düşük başarı oranına sahip konuyu takip edin."
+                });
+            }
+
+            return oneriler.Take(5).ToList();
         }
 
         private async Task<(List<IyilestirmeOnerisiSatiri> Oneriler, string BasariliModel)> GeminiIleIyilestirmeUretAsync(
@@ -222,9 +342,9 @@ namespace SinavBasariAnalizSistemi.Services
                 Aşağıdaki sınavın gerçek istatistiklerini, soru metinlerini ve öğrenme çıktısı (ÖÇ) sonuçlarını analiz ederek 3 ila 5 adet SOMUT, BAĞLAMA ÖZEL ve TEKRARSIZ sürekli iyileştirme (PUKÖ) önerisi üret.
 
                 Kesin Kurallar:
-                1. Aynı kalıp cümleleri tekrar etme; öneriler doğrudan bu dersin konusuna, soruların içeriğine ve gerçek sayısal verilere özel olsun.
+                1. Aynı kalıp cümleleri tekrar etme; öneriler doğrudan bu dersin konusuna, soruların içeriğine ve gerçek sayısal verilere özel olsun. Her öneride sorunun bağlı olduğu ÖÇ kodunu doğru yaz.
                 2. Sınav şekline dikkat et: Çoktan seçmeli test sınavları için "açık uçlu rubrik" önerisi VERME; açık uçlu sınavlar için de "şık/çeldirici" önerisi VERME.
-                3. Sınıf ortalaması yüksek bile olsa (örneğin 70+); en düşük performans gösteren soruya, standart sapma yüksekse başarı farklarına veya ölçülmemiş ÖÇ'lere yönelik yapıcı iyileştirme/geliştirme önerisi sun.
+                3. Sınıf ortalaması yüksek bile olsa; en düşük performans gösteren soruya, standart sapma yüksekse başarı farklarına veya ölçülmemiş ÖÇ'lere yönelik yapıcı iyileştirme önerisi sun.
                 4. Sadece geçerli bir JSON dizisi döndür (markdown veya ek açıklama yazma).
                 Her eleman şu alanlara sahip olsun:
                 {"oncelik": "Kritik | Yüksek | Orta | Olumlu", "kategori": "Kısa kategori adı", "baslik": "Kısa net bulgu başlığı", "kanitOzeti": "Sınav verisinden sayısal kanıt", "aksiyonOnerisi": "Bu derse özel uygulanabilir somut akademik aksiyon"}
@@ -260,13 +380,7 @@ namespace SinavBasariAnalizSistemi.Services
                 if (!response.IsSuccessStatusCode) continue;
 
                 string yanitIcerigi = await response.Content.ReadAsStringAsync(cancellationToken);
-                using var doc = JsonDocument.Parse(yanitIcerigi);
-                rawText = doc.RootElement
-                    .GetProperty("candidates")[0]
-                    .GetProperty("content")
-                    .GetProperty("parts")[0]
-                    .GetProperty("text")
-                    .GetString();
+                rawText = GeminiYanitindanMetinCikar(yanitIcerigi);
 
                 if (!string.IsNullOrWhiteSpace(rawText))
                 {
@@ -278,17 +392,22 @@ namespace SinavBasariAnalizSistemi.Services
             if (string.IsNullOrWhiteSpace(rawText))
                 return (new List<IyilestirmeOnerisiSatiri>(), modelAdi);
 
-            string temizJson = Regex.Replace(rawText.Trim(), @"^```(?:json)?\s*|\s*```$", "", RegexOptions.IgnoreCase);
+            string temizJson = JsonDizesiTemizle(rawText);
             var sonuclar = new List<IyilestirmeOnerisiSatiri>();
 
             using var itemsDoc = JsonDocument.Parse(temizJson);
+            if (itemsDoc.RootElement.ValueKind != JsonValueKind.Array)
+                return (sonuclar, basariliModel);
+
             foreach (var item in itemsDoc.RootElement.EnumerateArray())
             {
-                string baslik = item.TryGetProperty("baslik", out var b) ? b.GetString() ?? "" : "";
-                string aksiyon = item.TryGetProperty("aksiyonOnerisi", out var a) ? a.GetString() ?? "" : "";
+                if (item.ValueKind != JsonValueKind.Object) continue;
+
+                string baslik = item.TryGetProperty("baslik", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() ?? "" : "";
+                string aksiyon = item.TryGetProperty("aksiyonOnerisi", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() ?? "" : "";
                 if (string.IsNullOrWhiteSpace(baslik) || string.IsNullOrWhiteSpace(aksiyon)) continue;
 
-                string hamOncelik = item.TryGetProperty("oncelik", out var o) ? o.GetString() ?? "Orta" : "Orta";
+                string hamOncelik = item.TryGetProperty("oncelik", out var o) && o.ValueKind == JsonValueKind.String ? o.GetString() ?? "Orta" : "Orta";
                 string oncelik = hamOncelik switch
                 {
                     "Kritik" or "Yüksek" or "Orta" or "Olumlu" => hamOncelik,
@@ -298,137 +417,14 @@ namespace SinavBasariAnalizSistemi.Services
                 sonuclar.Add(new IyilestirmeOnerisiSatiri
                 {
                     Oncelik = oncelik,
-                    Kategori = item.TryGetProperty("kategori", out var k) ? k.GetString() ?? "Akademik Analiz" : "Akademik Analiz",
+                    Kategori = item.TryGetProperty("kategori", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() ?? "Akademik Analiz" : "Akademik Analiz",
                     Baslik = baslik.Trim(),
-                    KanitOzeti = item.TryGetProperty("kanitOzeti", out var kn) ? kn.GetString() ?? "" : "",
+                    KanitOzeti = item.TryGetProperty("kanitOzeti", out var kn) && kn.ValueKind == JsonValueKind.String ? kn.GetString() ?? "" : "",
                     AksiyonOnerisi = aksiyon.Trim()
                 });
             }
 
             return (sonuclar.Take(5).ToList(), basariliModel);
-        }
-
-        private static List<IyilestirmeOnerisiSatiri> YerelIyilestirmeOnerileriUret(
-            Sinav sinav,
-            double sinifOrtalamasi,
-            double standartSapma,
-            double gecmeOrani,
-            double katilimOrani,
-            int eslesmeyenSoruSayisi,
-            IReadOnlyList<CiktiOzetSatiri> ciktiOzetleri,
-            IReadOnlyList<SoruAnalizSatiri> soruAnalizleri)
-        {
-            var oneriler = new List<IyilestirmeOnerisiSatiri>();
-            bool acikUcluMu = sinav.Sekil == SinavSekli.AcikUclu || soruAnalizleri.Any(s => s.AcikUcluMu);
-
-            // 1. Eşik altında kalan ÖÇ'ler (En kritik ilk 3 tanesi)
-            var dusukCiktilar = ciktiOzetleri
-                .Where(c => c.SoruSayisi > 0 && !c.EsigiGectiMi)
-                .OrderBy(c => c.BasariOrani)
-                .Take(3)
-                .ToList();
-
-            foreach (var dc in dusukCiktilar)
-            {
-                double esik = dc.Cikti.BasariEsigi > 0 ? (double)dc.Cikti.BasariEsigi : 50.0;
-                double fark = Math.Round(esik - dc.BasariOrani, 1);
-                var enZayifSoru = soruAnalizleri
-                    .Where(s => s.OcEtiketleri.Any(e => e.Kod == dc.Cikti.Kod))
-                    .OrderBy(s => s.BasariOrani)
-                    .FirstOrDefault();
-
-                string soruVurgusu = enZayifSoru != null
-                    ? $"Özellikle Soru {enZayifSoru.Soru.SoruNo} (%{enZayifSoru.BasariOrani:0.0}) bu kazanımdaki temel zorlanma noktasını göstermektedir."
-                    : "";
-
-                oneriler.Add(new IyilestirmeOnerisiSatiri
-                {
-                    Oncelik = fark >= 20.0 ? "Kritik" : "Yüksek",
-                    Kategori = $"{dc.Cikti.Kod} Kazanım Eksikliği",
-                    Baslik = $"{dc.Cikti.Kod} başarı eşiğinin %{fark:0.0} altında kaldı",
-                    KanitOzeti = $"Başarı: %{dc.BasariOrani:0.0} / Hedef: %{esik:0.0}. {soruVurgusu}".Trim(),
-                    AksiyonOnerisi = acikUcluMu
-                        ? $"'{dc.Cikti.Aciklama}' becerisi için adım adım çözüm/yazım şablonları paylaşın ve ara değerlendirme ödevi verin."
-                        : $"'{dc.Cikti.Aciklama}' konusunda kavramsal örnek çözümlerini artırın ve ara quizlerle kavram yanılgılarını giderin."
-                });
-            }
-
-            // 2. Zayıf ayırt edicilik (r < 0.20)
-            var zayifSorular = soruAnalizleri
-                .Where(s => s.ToplamOgrenci >= 4 && s.AyirtEdicilik < 0.20)
-                .OrderBy(s => s.AyirtEdicilik)
-                .ToList();
-
-            if (zayifSorular.Count > 0)
-            {
-                string soruListesi = string.Join(", ", zayifSorular.Take(5).Select(s => $"Soru {s.Soru.SoruNo} (r={s.AyirtEdicilik:0.00})"));
-                oneriler.Add(new IyilestirmeOnerisiSatiri
-                {
-                    Oncelik = "Yüksek",
-                    Kategori = "Madde Ayırt Ediciliği",
-                    Baslik = $"{zayifSorular.Count} soruda ayırt edicilik düşük (r < 0.20)",
-                    KanitOzeti = $"İlgili sorular: {soruListesi}.",
-                    AksiyonOnerisi = acikUcluMu
-                        ? "Üst ve alt grup puanlarını ayrıştırmak için açık uçlu puanlama anahtarındaki alt ölçüt ağırlıklarını netleştirin."
-                        : "Bu maddelerdeki çeldirici seçenekleri ve soru kökü ifadelerini bir sonraki dönem soru havuzunda revize edin."
-                });
-            }
-
-            // 3. Çok zor sorular (p < 0.25)
-            var cokZorSorular = soruAnalizleri
-                .Where(s => s.ToplamOgrenci > 0 && s.MaddeGucluk < 0.25)
-                .OrderBy(s => s.MaddeGucluk)
-                .ToList();
-
-            if (cokZorSorular.Count > 0)
-            {
-                string zorOzeti = string.Join(", ", cokZorSorular.Take(5).Select(s => $"Soru {s.Soru.SoruNo} (%{s.BasariOrani:0.0})"));
-                oneriler.Add(new IyilestirmeOnerisiSatiri
-                {
-                    Oncelik = "Orta",
-                    Kategori = "Soru Güçlük Dengesi",
-                    Baslik = $"{cokZorSorular.Count} soru sınıf geneli için çok zor düzeyde (p < 0.25)",
-                    KanitOzeti = $"Düşük başarı gözlenen sorular: {zorOzeti}.",
-                    AksiyonOnerisi = acikUcluMu
-                        ? "Çok aşamalı açık uçlu sorularda ara işlem/argüman basamaklarına kısmi puan tanımlayarak ölçme hassasiyetini artırın."
-                        : "Çok basamaklı işlem gerektiren bu soruların süresini ve ön koşul konu anlatımını gözden geçirin."
-                });
-            }
-
-            // 4. Yüksek ortalamaya rağmen en düşük performanslı soru & standart sapma analizi
-            if (dusukCiktilar.Count == 0 && soruAnalizleri.Count > 0)
-            {
-                var enDusukSoru = soruAnalizleri.OrderBy(s => s.BasariOrani).First();
-                oneriler.Add(new IyilestirmeOnerisiSatiri
-                {
-                    Oncelik = standartSapma >= 18.0 ? "Orta" : "Olumlu",
-                    Kategori = "Gelişim & Farklılaştırma",
-                    Baslik = standartSapma >= 18.0
-                        ? $"Sınıf ortalaması yüksek ({sinifOrtalamasi:0.0}) ancak puan dağılımı geniş (SS: {standartSapma:0.0})"
-                        : $"Ölçülen tüm ÖÇ'ler başarılı; en gelişime açık alan Soru {enDusukSoru.Soru.SoruNo}",
-                    KanitOzeti = $"Sınıf ortalaması: {sinifOrtalamasi:0.00}, Geçme oranı: %{gecmeOrani:0.0}, En düşük soru başarısı: Soru {enDusukSoru.Soru.SoruNo} (%{enDusukSoru.BasariOrani:0.0}).",
-                    AksiyonOnerisi = standartSapma >= 18.0
-                        ? $"Alt dilimdeki öğrencileri desteklemek için Soru {enDusukSoru.Soru.SoruNo} kapsamındaki becerilere yönelik ek alıştırma materyali sunun."
-                        : $"Soru {enDusukSoru.Soru.SoruNo} kapsamındaki kazanımı pekiştirerek sınıf genelindeki başarı homojenliğini daha da artırabilirsiniz."
-                });
-            }
-
-            // 5. Ölçülmeyen ÖÇ uyarısı
-            var olculmeyenCiktilar = ciktiOzetleri.Where(c => c.SoruSayisi == 0).ToList();
-            if (olculmeyenCiktilar.Count > 0 || eslesmeyenSoruSayisi > 0)
-            {
-                string kodlar = string.Join(", ", olculmeyenCiktilar.Select(c => c.Cikti.Kod));
-                oneriler.Add(new IyilestirmeOnerisiSatiri
-                {
-                    Oncelik = "Orta",
-                    Kategori = "Ölçme Kapsam Geçerliliği",
-                    Baslik = $"{olculmeyenCiktilar.Count} öğrenme çıktısı bu sınavda ölçülmedi",
-                    KanitOzeti = $"Ölçülmeyen çıktılar: {(string.IsNullOrEmpty(kodlar) ? "-" : kodlar)} (Katılım: %{katilimOrani:0.0}).",
-                    AksiyonOnerisi = "Dönem sonu MÜDEK/Bologna değerlendirmesinin tam kapsama ulaşması için bu çıktıları diğer sınav, ödev veya proje bileşenlerinde ölçün."
-                });
-            }
-
-            return oneriler;
         }
 
         private async Task<List<SoruEslesmeOnerisi>> GeminiIleEslestirAsync(
@@ -438,15 +434,21 @@ namespace SinavBasariAnalizSistemi.Services
             string dersAdi,
             IReadOnlyList<Soru> sorular,
             IReadOnlyList<OgrenmeCiktisi> ogrenmeCiktilari,
+            IReadOnlyDictionary<int, IReadOnlyList<SoruGorseli>>? soruGorselleri,
             CancellationToken cancellationToken)
         {
-            var soruPayload = sorular.Select(s => new
+            var soruPayload = sorular.Select(s =>
             {
-                soruId = s.Id,
-                soruNo = s.SoruNo,
-                puan = s.Puan,
-                metin = string.IsNullOrWhiteSpace(s.Metin) ? $"Soru {s.SoruNo} ({s.SoruTipi})" : s.Metin,
-                secenekler = s.SeceneklerJson
+                int gorselAdedi = soruGorselleri != null && soruGorselleri.TryGetValue(s.SoruNo, out var gl) ? gl.Count : 0;
+                return new
+                {
+                    soruId = s.Id,
+                    soruNo = s.SoruNo,
+                    puan = s.Puan,
+                    metin = string.IsNullOrWhiteSpace(s.Metin) ? $"Soru {s.SoruNo} ({s.SoruTipi})" : s.Metin,
+                    secenekler = s.SeceneklerJson,
+                    ekliGorselSayisi = gorselAdedi
+                };
             });
 
             var ciktiPayload = ogrenmeCiktilari.Select(o => new
@@ -457,33 +459,60 @@ namespace SinavBasariAnalizSistemi.Services
             });
 
             string prompt = $$"""
-                Sen bir ölçme ve değerlendirme uzmanısın. Aşağıdaki dersin sınav sorularını (hem Türkçe hem İngilizce içerikleri dikkate alarak), dersin öğrenme çıktılarıyla eşleştir.
+                Sen bir ölçme ve değerlendirme uzmanısın. Aşağıdaki dersin sınav sorularını (Türkçe/İngilizce metinler, [Tablo] verileri ve ekli şekil/grafik görsellerini dikkate alarak), dersin öğrenme çıktılarıyla eşleştir.
+
                 Kurallar:
-                1. Soru numarası sırasına göre (1-2-3-4 diye) ezbere dağıtım YAPMA; yalnızca soru metni ve seçeneklerde ölçülen beceriye bak.
-                2. Bir soru tek bir öğrenme çıktısını ölçüyorsa tek kayıt döndür (birincilMi: true, katkiAgirligi: 100).
-                3. Bir soru birden fazla kavramı veya birleştirilmiş alt soruları içeriyorsa 2 veya en fazla 3 öğrenme çıktısı döndür (en yüksek paya sahip olan birincilMi: true, diğerleri birincilMi: false).
-                4. Aynı soruya ait kayıtların katkiAgirligi toplamı mutlaka tam 100 olsun (örneğin 60 ve 40 veya 50, 30 ve 20).
+                1. Soru numarası sırasına göre ezbere dağıtım YAPMA; yalnızca soruda ölçülen beceriye ve kavrama bak.
+                2. Bir soru tek bir öğrenme çıktısını net ölçüyorsa tek kayıt döndür (birincilMi: true, katkiAgirligi: 100).
+                3. Bir soru birden fazla kavramı, adımı, grafik okuma + işlem/yorum becerisini veya birleşik alt soruları ölçüyorsa çekinmeden 2 veya en fazla 3 öğrenme çıktısı döndür (en baskın olan birincilMi: true, diğerleri birincilMi: false).
+                4. Aynı soruya ait kayıtların katkiAgirligi toplamı tam 100 olsun (örneğin 70 ve 30, 60 ve 40 veya 50, 30 ve 20).
                 5. Sadece geçerli bir JSON dizisi döndür (başka açıklama veya markdown ekleme).
                 Her eleman şu alanlara sahip olsun:
-                {"soruId": 1, "ogrenmeCiktisiId": 2, "birincilMi": true, "katkiAgirligi": 60, "gerekce": "Kısa Türkçe akademik gerekçe"}
+                {"soruId": 1, "ogrenmeCiktisiId": 2, "birincilMi": true, "katkiAgirligi": 70, "gerekce": "Kısa Türkçe akademik gerekçe"}
 
                 Ders: {{dersKodu}} - {{dersAdi}}
                 Öğrenme Çıktıları: {{JsonSerializer.Serialize(ciktiPayload)}}
                 Sorular: {{JsonSerializer.Serialize(soruPayload)}}
                 """;
 
+            var parts = new List<object> { new { text = prompt } };
+
+            if (soruGorselleri != null && soruGorselleri.Count > 0)
+            {
+                int eklenenGorsel = 0;
+                foreach (var soru in sorular.OrderBy(s => s.SoruNo))
+                {
+                    if (!soruGorselleri.TryGetValue(soru.SoruNo, out var gorseller) || gorseller.Count == 0)
+                        continue;
+
+                    foreach (var gorsel in gorseller.Take(2))
+                    {
+                        if (eklenenGorsel >= 12 || gorsel.Bytes.Length == 0)
+                            break;
+
+                        parts.Add(new { text = $"[Soru {soru.SoruNo} Şekil/Grafik Görseli]" });
+                        parts.Add(new
+                        {
+                            inlineData = new
+                            {
+                                mimeType = string.IsNullOrWhiteSpace(gorsel.MimeType) ? "image/png" : gorsel.MimeType,
+                                data = Convert.ToBase64String(gorsel.Bytes)
+                            }
+                        });
+                        eklenenGorsel++;
+                    }
+                }
+            }
+
             var requestBody = new
             {
                 contents = new[]
                 {
-                    new
-                    {
-                        parts = new[] { new { text = prompt } }
-                    }
+                    new { parts = parts.ToArray() }
                 },
                 generationConfig = new
                 {
-                    temperature = 0.0,
+                    temperature = 0.2,
                     responseMimeType = "application/json"
                 }
             };
@@ -495,6 +524,7 @@ namespace SinavBasariAnalizSistemi.Services
 
             string? rawText = null;
             string basariliModel = modelAdi;
+            string? sonHata = null;
 
             foreach (var aktifModel in denenecekModeller)
             {
@@ -505,17 +535,11 @@ namespace SinavBasariAnalizSistemi.Services
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    throw new HttpRequestException($"Model '{aktifModel}' -> {(int)response.StatusCode} ({response.ReasonPhrase}): {yanitIcerigi}");
+                    sonHata = $"Model '{aktifModel}' -> {(int)response.StatusCode} ({response.ReasonPhrase})";
+                    continue;
                 }
 
-                using var doc = JsonDocument.Parse(yanitIcerigi);
-                rawText = doc.RootElement
-                    .GetProperty("candidates")[0]
-                    .GetProperty("content")
-                    .GetProperty("parts")[0]
-                    .GetProperty("text")
-                    .GetString();
-
+                rawText = GeminiYanitindanMetinCikar(yanitIcerigi);
                 if (!string.IsNullOrWhiteSpace(rawText))
                 {
                     basariliModel = aktifModel;
@@ -525,23 +549,23 @@ namespace SinavBasariAnalizSistemi.Services
 
             if (string.IsNullOrWhiteSpace(rawText))
             {
-                throw new HttpRequestException("Gemini API boş yanıt döndürdü.");
+                throw new HttpRequestException(sonHata ?? "Gemini API boş yanıt döndürdü.");
             }
 
-            string temizJson = Regex.Replace(rawText.Trim(), @"^```(?:json)?\s*|\s*```$", "", RegexOptions.IgnoreCase);
+            string temizJson = JsonDizesiTemizle(rawText);
             var gecerliCiktiIdleri = ogrenmeCiktilari.Select(o => o.Id).ToHashSet();
             var gecerliSoruSozlugu = sorular.ToDictionary(s => s.Id, s => s.SoruNo);
 
             var hamOneriler = new List<SoruEslesmeOnerisi>();
             using var itemsDoc = JsonDocument.Parse(temizJson);
+            if (itemsDoc.RootElement.ValueKind != JsonValueKind.Array)
+                return hamOneriler;
 
             foreach (var item in itemsDoc.RootElement.EnumerateArray())
             {
-                if (!item.TryGetProperty("soruId", out var sIdProp) || !item.TryGetProperty("ogrenmeCiktisiId", out var oIdProp))
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                if (!TryReadInt(item, "soruId", out int soruId) || !TryReadInt(item, "ogrenmeCiktisiId", out int ciktiId))
                     continue;
-
-                int soruId = sIdProp.GetInt32();
-                int ciktiId = oIdProp.GetInt32();
 
                 if (!gecerliSoruSozlugu.TryGetValue(soruId, out int soruNo) || !gecerliCiktiIdleri.Contains(ciktiId))
                     continue;
@@ -616,6 +640,57 @@ namespace SinavBasariAnalizSistemi.Services
             return normalizeOneriler;
         }
 
+        private static string? GeminiYanitindanMetinCikar(string yanitIcerigi)
+        {
+            using var doc = JsonDocument.Parse(yanitIcerigi);
+            if (!doc.RootElement.TryGetProperty("candidates", out var candidates) ||
+                candidates.ValueKind != JsonValueKind.Array ||
+                candidates.GetArrayLength() == 0)
+            {
+                return null;
+            }
+
+            var first = candidates[0];
+            if (!first.TryGetProperty("content", out var content) ||
+                !content.TryGetProperty("parts", out var parts) ||
+                parts.ValueKind != JsonValueKind.Array ||
+                parts.GetArrayLength() == 0)
+            {
+                return null;
+            }
+
+            return parts[0].TryGetProperty("text", out var textProp) && textProp.ValueKind == JsonValueKind.String
+                ? textProp.GetString()
+                : null;
+        }
+
+        private static string JsonDizesiTemizle(string rawText)
+        {
+            string temiz = Regex.Replace(rawText.Trim(), @"^```(?:json)?\s*|\s*```$", "", RegexOptions.IgnoreCase).Trim();
+            int baslangic = temiz.IndexOf('[');
+            int bitis = temiz.LastIndexOf(']');
+            if (baslangic >= 0 && bitis > baslangic)
+            {
+                return temiz[baslangic..(bitis + 1)];
+            }
+            return temiz;
+        }
+
+        private static bool TryReadInt(JsonElement obj, string propName, out int value)
+        {
+            value = 0;
+            if (!obj.TryGetProperty(propName, out var prop))
+                return false;
+
+            if (prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out value))
+                return true;
+
+            if (prop.ValueKind == JsonValueKind.String && int.TryParse(prop.GetString(), out value))
+                return true;
+
+            return false;
+        }
+
         private static List<SoruEslesmeOnerisi> YerelAnalizIleEslestir(
             IReadOnlyList<Soru> sorular,
             IReadOnlyList<OgrenmeCiktisi> ogrenmeCiktilari,
@@ -686,12 +761,12 @@ namespace SinavBasariAnalizSistemi.Services
 
                 var siraliAdaylar = adaySkorlar.OrderByDescending(x => x.Skor).ToList();
 
-                if (siraliAdaylar.Count > 0 && siraliAdaylar[0].Skor > 0.12)
+                if (siraliAdaylar.Count > 0 && siraliAdaylar[0].Skor > 0.10)
                 {
                     var birinci = siraliAdaylar[0];
                     var secilenAdaylar = siraliAdaylar
                         .Take(3)
-                        .Where((a, idx) => idx == 0 || a.Skor >= birinci.Skor * 0.45)
+                        .Where((a, idx) => idx == 0 || a.Skor >= birinci.Skor * 0.35)
                         .ToList();
 
                     if (secilenAdaylar.Count == 1)
@@ -716,8 +791,8 @@ namespace SinavBasariAnalizSistemi.Services
                         {
                             var aday = secilenAdaylar[idx];
                             decimal pay = idx == secilenAdaylar.Count - 1
-                                ? kalan
-                                : Math.Clamp(Math.Round((decimal)(aday.Skor / toplamSkor) * 100m, 0), 20m, 75m);
+                                ? Math.Max(10m, kalan)
+                                : Math.Clamp(Math.Round((decimal)(aday.Skor / toplamSkor) * 100m, 0), 15m, 80m);
                             kalan -= pay;
 
                             oneriler.Add(new SoruEslesmeOnerisi
@@ -731,6 +806,9 @@ namespace SinavBasariAnalizSistemi.Services
                                 ModelBilgisi = modelBilgisi
                             });
                         }
+
+                        decimal fark = 100m - oneriler.TakeLast(secilenAdaylar.Count).Sum(x => x.KatkiAgirligi);
+                        oneriler[^secilenAdaylar.Count].KatkiAgirligi += fark;
                     }
                 }
                 else
@@ -770,8 +848,8 @@ namespace SinavBasariAnalizSistemi.Services
                 "ları", "leri", "ının", "inin", "unun", "ünün", "ndan", "nden",
                 "ması", "mesi", "mak", "mek", "lık", "lik", "luk", "lük",
                 "sal", "sel", "sız", "siz", "suz", "süz", "dan", "den", "tan", "ten",
-                "ını", "ini", "unu", "ünü", "yı", "yi", "yu", "yü", "ı", "i", "u", "ü",
-                "ings", "ing", "tion", "sion", "ment", "ness", "able", "ible", "ical", "ally", "ed", "es", "ly", "s"
+                "ını", "ini", "unu", "ünü", "yı", "yi", "yu", "yü",
+                "tion", "sion", "ment", "ness", "able", "ible", "ical", "ally"
             };
 
             foreach (var ek in ekler)

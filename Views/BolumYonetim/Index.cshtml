@@ -31,7 +31,19 @@
             <li class="nav-item">
                 <a class="nav-link fw-medium @(Model.AktifSekme == "dersler" ? "active" : "bg-light text-dark")"
                    asp-action="Index" asp-route-aktifSekme="dersler">
-                    Ders &amp; Eğitmen (@Model.Dersler.Count)
+                    Ders ve Eğitmen (@Model.Dersler.Count)
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link fw-medium @(Model.AktifSekme == "raporlar" ? "active" : "bg-light text-dark")"
+                   asp-action="Index" asp-route-aktifSekme="raporlar">
+                    Rapor Takibi (@Model.DersRaporDurumlari.Count(x => x.RaporDurumu == "Gonderildi")/@Model.DersRaporDurumlari.Count)
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link fw-medium @(Model.AktifSekme == "loglar" ? "active" : "bg-light text-dark")"
+                   asp-action="Index" asp-route-aktifSekme="loglar">
+                    Bölüm İşlem Kayıtları (@Model.KendiToplamLogSayisi)
                 </a>
             </li>
         </ul>
@@ -45,6 +57,57 @@
 @if (TempData["Hata"] != null)
 {
     <div class="alert alert-danger border-0 shadow-sm py-2 px-3 small">@TempData["Hata"]</div>
+}
+
+@if (Model.DisFakulteTalepleri != null && Model.DisFakulteTalepleri.Any())
+{
+    <div class="card border-warning shadow-sm mb-3">
+        <div class="card-header bg-warning bg-opacity-10 py-2 px-4 d-flex justify-content-between align-items-center">
+            <span class="fw-bold text-dark small">
+                <i class="fa-solid fa-bell text-warning me-1"></i> Bekleyen Dış Fakülte / Bölüm Ders Atama Talepleri (@Model.DisFakulteTalepleri.Count)
+            </span>
+        </div>
+        <div class="card-body table-responsive p-0">
+            <table class="table table-sm table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-4">Talep Eden Öğretim Üyesi</th>
+                        <th>Fakülte / Bölüm</th>
+                        <th>Talep Edilen Ders</th>
+                        <th class="text-center">Kredi / AKTS</th>
+                        <th>Talep Tarihi</th>
+                        <th class="pe-4 text-end">İşlem</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in Model.DisFakulteTalepleri)
+                    {
+                        <tr>
+                            <td class="ps-4 fw-semibold">@t.TalepEdenAdSoyad</td>
+                            <td>@t.FakulteAdi / @t.BolumAdi</td>
+                            <td><strong>@t.DersKodu</strong> &mdash; @t.DersAdi</td>
+                            <td class="text-center">@t.Kredi / @t.Akts</td>
+                            <td class="text-muted">@t.Tarih.ToString("dd.MM.yyyy HH:mm")</td>
+                            <td class="pe-4 text-end">
+                                <form asp-action="DisFakulteTalepIslem" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="logId" value="@t.LogId" />
+                                    <input type="hidden" name="onayla" value="true" />
+                                    <button type="submit" class="btn btn-xs btn-success btn-sm py-0 px-2">Onayla ve Ata</button>
+                                </form>
+                                <form asp-action="DisFakulteTalepIslem" method="post" class="d-inline ms-1">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="logId" value="@t.LogId" />
+                                    <input type="hidden" name="onayla" value="false" />
+                                    <button type="submit" class="btn btn-xs btn-outline-danger btn-sm py-0 px-2">Reddet</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
 }
 
 @if (Model.AktifSekme == "bologna")
@@ -65,6 +128,7 @@
                 @if (Model.BolognaOnizlemeAktif && Model.BolognaKarsilastirma.Any())
                 {
                     <form asp-action="BolognaOnayla" method="post" class="d-inline">
+                        @Html.AntiForgeryToken()
                         <input type="hidden" name="bolognaUrl" value="@Model.BolognaUrl" />
                         <button type="submit" class="btn btn-success btn-sm fw-semibold text-nowrap px-3">
                             Onayla ve Kaydet
@@ -84,16 +148,17 @@
                     @Model.BolognaKaynakMesaji
                 </span>
             </div>
-            <div class="card-body table-responsive p-0" style="max-height: 460px; overflow-y: auto;">
+            <div class="card-body table-responsive p-0" style="max-height: calc(100vh - 320px); overflow-y: auto;">
                 <table class="table table-hover table-bordered mb-0 small align-middle">
                     <thead class="table-light sticky-top">
                         <tr>
                             <th class="px-3" style="width: 110px;">Kod</th>
                             <th>Ders Adı</th>
+                            <th style="width: 220px;">Öğretim Elemanı (Bologna)</th>
                             <th style="width: 185px;">Yarıyıl / Dönem</th>
-                            <th class="text-center" style="width: 90px;">AKTS</th>
+                            <th class="text-center" style="width: 75px;">AKTS</th>
                             <th>Öğrenim Çıktıları</th>
-                            <th class="text-center" style="width: 95px;">Durum</th>
+                            <th class="text-center" style="width: 90px;">Durum</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -102,6 +167,25 @@
                             <tr>
                                 <td class="px-3 fw-semibold text-nowrap">@item.DersKodu</td>
                                 <td class="fw-semibold text-dark">@item.YeniDersAdi</td>
+                                <td>
+                                    @if (item.SistemdeEslestiMi)
+                                    {
+                                        <span class="badge bg-success bg-opacity-10 text-success border border-success">
+                                            <i class="fa-solid fa-user-check me-1"></i> @item.EslesenKullaniciAdi
+                                        </span>
+                                    }
+                                    else if (!string.IsNullOrWhiteSpace(item.OgretimElemaniAdi) && item.OgretimElemaniAdi != "Bologna'da Belirtilmemiş")
+                                    {
+                                        <div class="text-dark fw-semibold">@item.OgretimElemaniAdi</div>
+                                        <span class="badge bg-info text-dark">Kayıt Bekliyor (Otomatik Eşleşecek)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-danger bg-opacity-10 text-danger border border-danger">
+                                            Atanmadı (Bologna'da Boş)
+                                        </span>
+                                    }
+                                </td>
                                 <td class="text-nowrap">
                                     @item.Yariyil. Yarıyıl
                                     <span class="badge bg-light text-dark border ms-1">@item.HedefDonemEtiketi</span>
@@ -119,7 +203,8 @@
         </div>
     }
 }
-else if (Model.AktifSekme == "kullanicilar")
+
+@if (Model.AktifSekme == "kullanicilar")
 {
     <div class="card border-0 shadow-sm">
         <div class="card-header bg-white py-2 px-4 fw-semibold text-dark">
@@ -133,7 +218,7 @@ else if (Model.AktifSekme == "kullanicilar")
                         <th>E-posta</th>
                         <th>Personel No</th>
                         <th>Durum / Rol</th>
-                        <th class="pe-4">Rol &amp; Geçici Şifre</th>
+                        <th class="pe-4">Rol ve Geçici Şifre</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -148,6 +233,7 @@ else if (Model.AktifSekme == "kullanicilar")
                             </td>
                             <td class="pe-4">
                                 <form asp-action="KullaniciOnayla" method="post" class="d-flex flex-wrap gap-2">
+                                    @Html.AntiForgeryToken()
                                     <input type="hidden" name="targetUserId" value="@k.Id" />
                                     <select name="rol" class="form-select form-select-sm" style="max-width: 200px;">
                                         <option value="OgretimUyesi" selected="@(k.MevcutRol == "OgretimUyesi")">Öğretim Elemanı</option>
@@ -166,11 +252,26 @@ else if (Model.AktifSekme == "kullanicilar")
         </div>
     </div>
 }
-else
+
+@if (Model.AktifSekme == "dersler")
 {
     <div class="card border-0 shadow-sm">
-        <div class="card-header bg-white py-2 px-4 fw-semibold text-dark">
-            Bölüm Dersleri ve Öğretim Elemanı Atama
+        <div class="card-header bg-white py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="fw-semibold text-dark">Bölüm Dersleri ve Öğretim Elemanı Atama (@Model.Dersler.Count Ders)</span>
+            <form asp-action="Index" method="get" class="d-flex align-items-center gap-2">
+                <input type="hidden" name="aktifSekme" value="dersler" />
+                <label class="small text-muted mb-0">Dönem:</label>
+                <select name="seciliDonem" class="form-select form-select-sm" style="width: 210px;" onchange="this.form.submit()">
+                    @foreach (var opt in Model.DonemSecenekleri)
+                    {
+                        var parca = opt.Split('|');
+                        <option value="@opt" selected="@(Model.SeciliDonemFiltresi == opt ? "selected" : null)">
+                            @parca[0] - @(parca.Length > 1 ? parca[1] : "")
+                        </option>
+                    }
+                    <option value="TUMU" selected="@(Model.SeciliDonemFiltresi == "TUMU" ? "selected" : null)">Tüm Dönemler</option>
+                </select>
+            </form>
         </div>
         <div class="card-body table-responsive p-0">
             <table class="table table-hover align-middle mb-0 small">
@@ -188,6 +289,8 @@ else
                     @foreach (var d in Model.Dersler)
                     {
                         var dersAtamalari = Model.Atamalar.Where(a => a.DersId == d.Id).ToList();
+                        bool bekleyenBolognaVar = Model.BekleyenBolognaHocalari.TryGetValue(d.Id, out string? bekleyenHocaAdi);
+                        bool sorumluAtanmis = dersAtamalari.Any(a => !a.YardimciMi);
                         <tr>
                             <td class="px-4">
                                 <strong class="text-dark">@d.DersKodu</strong> &mdash; @d.DersAdi
@@ -198,9 +301,20 @@ else
                                 <span class="badge bg-info text-dark">@d.OgrenmeCiktilari.Count Çıktı</span>
                             </td>
                             <td>
+                                @if (!dersAtamalari.Any() && !bekleyenBolognaVar)
+                                {
+                                    <span class="badge bg-warning text-dark">Atanmadı</span>
+                                }
+                                @if (bekleyenBolognaVar)
+                                {
+                                    <span class="badge bg-info bg-opacity-10 text-primary border border-primary me-1 mb-1">
+                                        <i class="fa-solid fa-clock me-1"></i> Bologna: @bekleyenHocaAdi (Kayıt Bekliyor)
+                                    </span>
+                                }
                                 @foreach (var a in dersAtamalari)
                                 {
                                     <form asp-action="EgitmenKaldir" method="post" class="d-inline">
+                                        @Html.AntiForgeryToken()
                                         <input type="hidden" name="dersId" value="@d.Id" />
                                         <input type="hidden" name="egitmenId" value="@a.KullaniciId" />
                                         <span class="badge bg-light text-dark border me-1 mb-1">
@@ -211,9 +325,16 @@ else
                                 }
                             </td>
                             <td class="pe-4">
-                                @if (onayliEgitmenler.Any())
+                                @if (bekleyenBolognaVar || sorumluAtanmis)
+                                {
+                                    <span class="text-muted small">
+                                        <i class="fa-solid fa-lock me-1"></i> Bologna'dan Tanımlı
+                                    </span>
+                                }
+                                else if (onayliEgitmenler.Any())
                                 {
                                     <form asp-action="EgitmenAta" method="post" class="d-flex flex-wrap gap-2">
+                                        @Html.AntiForgeryToken()
                                         <input type="hidden" name="dersId" value="@d.Id" />
                                         <select name="egitmenId" class="form-select form-select-sm" style="max-width: 175px;">
                                             @foreach (var k in onayliEgitmenler)
@@ -233,6 +354,188 @@ else
                                     <span class="text-muted">Onaylı eğitmen yok</span>
                                 }
                             </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@if (Model.AktifSekme == "raporlar")
+{
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white py-2 px-4 d-flex justify-content-between align-items-center">
+            <span class="fw-semibold text-dark">@Model.BolumAdi &mdash; Aktif Dönem Ders Değerlendirme Raporu Takibi</span>
+            <span class="badge bg-light text-dark border">
+                Gönderilen: @Model.DersRaporDurumlari.Count(x => x.RaporDurumu == "Gonderildi") / @Model.DersRaporDurumlari.Count Ders
+            </span>
+        </div>
+        <div class="card-body table-responsive p-0">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-4">Ders</th>
+                        <th>Öğretim Elemanı</th>
+                        <th class="text-center">Rapor Durumu</th>
+                        <th class="pe-4 text-end">İşlem / Talep</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in Model.DersRaporDurumlari)
+                    {
+                        <tr>
+                            <td class="ps-4"><strong>@r.DersKodu</strong> &mdash; @r.DersAdi</td>
+                            <td>@r.OgretimElemani</td>
+                            <td class="text-center">
+                                @if (r.RaporDurumu == "Gonderildi")
+                                {
+                                    <span class="badge bg-success">Gönderildi (@(r.GonderimTarihi?.ToString("dd.MM.yyyy") ?? ""))</span>
+                                }
+                                else if (r.RaporDurumu == "RevizyonIstendi")
+                                {
+                                    <span class="badge bg-danger">Revizyon İstendi</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-warning text-dark">Taslak (Gönderilmedi)</span>
+                                }
+                            </td>
+                            <td class="pe-4 text-end">
+                                @if (r.RaporDurumu == "Gonderildi")
+                                {
+                                    <div class="d-inline-flex flex-wrap gap-1 justify-content-end align-items-center">
+                                        @if (r.GonderilenSinavId.HasValue)
+                                        {
+                                            <a asp-controller="Optik" asp-action="AnalizRapor"
+                                               asp-route-id="@r.DersId" asp-route-sinavId="@r.GonderilenSinavId"
+                                               class="btn btn-sm btn-outline-primary py-0">Raporu İncele</a>
+                                        }
+                                        else
+                                        {
+                                            <a asp-controller="Dersler" asp-action="DonemSonu" asp-route-id="@r.DersId"
+                                               class="btn btn-sm btn-outline-primary py-0">Raporu İncele</a>
+                                        }
+                                        <form asp-action="RaporRevizyonIste" method="post" class="d-inline-flex gap-1">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="dersId" value="@r.DersId" />
+                                            <input type="hidden" name="sinavId" value="@r.GonderilenSinavId" />
+                                            <input type="text" name="revizyonNotu" class="form-control form-control-sm" style="width: 140px;" placeholder="Revizyon notu..." />
+                                            <button type="submit" class="btn btn-sm btn-outline-danger py-0">Revizyon İste</button>
+                                        </form>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <form asp-action="RaporTalepEt" method="post" class="d-inline-flex gap-1">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="dersId" value="@r.DersId" />
+                                        <input type="text" name="talepNotu" class="form-control form-control-sm" style="width: 160px;" placeholder="Talep notu..." />
+                                        <button type="submit" class="btn btn-sm btn-warning text-dark py-0 fw-semibold">
+                                            Rapor Talep Et
+                                        </button>
+                                    </form>
+                                    @if (r.SonTalepTarihi.HasValue)
+                                    {
+                                        <div class="text-muted" style="font-size: 0.72rem;">Son talep: @r.SonTalepTarihi.Value.ToString("dd.MM.yyyy HH:mm")</div>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@if (Model.AktifSekme == "loglar")
+{
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="fw-semibold text-dark">
+                @Model.BolumAdi &mdash; Bölüm İşlem Kayıtları
+                <span class="badge bg-secondary ms-1">
+                    @(Model.LogTumunuGoster ? $"Tümü ({Model.KendiToplamLogSayisi})" : $"Son {Model.KendiLoglari.Count} / {Model.KendiToplamLogSayisi}")
+                </span>
+            </span>
+            <div class="d-flex flex-wrap gap-2">
+                @if (!Model.LogTumunuGoster && Model.KendiToplamLogSayisi > 30)
+                {
+                    <a asp-action="Index"
+                       asp-route-aktifSekme="loglar"
+                       asp-route-logTumunuGoster="true"
+                       asp-route-logArama="@Model.LogAramaMetni"
+                       asp-route-logIslemTuru="@Model.LogSeciliIslemTuru"
+                       class="btn btn-sm btn-outline-primary">
+                        Tümünü Göster (@Model.KendiToplamLogSayisi)
+                    </a>
+                }
+                else if (Model.LogTumunuGoster)
+                {
+                    <a asp-action="Index"
+                       asp-route-aktifSekme="loglar"
+                       asp-route-logTumunuGoster="false"
+                       asp-route-logArama="@Model.LogAramaMetni"
+                       asp-route-logIslemTuru="@Model.LogSeciliIslemTuru"
+                       class="btn btn-sm btn-outline-secondary">
+                        Son 30 İşleme Dön
+                    </a>
+                }
+                <a asp-action="KendiLoglariPdf"
+                   asp-route-logArama="@Model.LogAramaMetni"
+                   asp-route-logIslemTuru="@Model.LogSeciliIslemTuru"
+                   class="btn btn-sm btn-danger">
+                    <i class="fa-solid fa-file-pdf me-1"></i> PDF İndir
+                </a>
+            </div>
+        </div>
+        <div class="card-body border-bottom bg-light py-2 px-4">
+            <form asp-action="Index" method="get" class="row g-2 align-items-center">
+                <input type="hidden" name="aktifSekme" value="loglar" />
+                <input type="hidden" name="logTumunuGoster" value="@Model.LogTumunuGoster.ToString().ToLower()" />
+                <div class="col-md-4">
+                    <select name="logIslemTuru" class="form-select form-select-sm">
+                        <option value="">Tüm İşlem Türleri</option>
+                        @foreach (var tur in Model.KendiIslemTurleri)
+                        {
+                            <option value="@tur" selected="@(Model.LogSeciliIslemTuru == tur ? "selected" : null)">
+                                @(tur.StartsWith("RAPOR_TALEP_") ? "Rapor Talebi" : (tur.StartsWith("RAPOR_DURUM_") ? "Rapor Durum Güncelleme" : tur))
+                            </option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-5">
+                    <input type="text" name="logArama" value="@Model.LogAramaMetni" class="form-control form-control-sm" placeholder="Kullanıcı adı veya açıklamada ara..." />
+                </div>
+                <div class="col-md-3 d-flex gap-1">
+                    <button type="submit" class="btn btn-sm btn-primary w-100">Filtrele</button>
+                    <a asp-action="Index" asp-route-aktifSekme="loglar" class="btn btn-sm btn-outline-secondary">Temizle</a>
+                </div>
+            </form>
+        </div>
+        <div class="card-body table-responsive p-0" style="max-height: calc(100vh - 300px); overflow-y: auto;">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light sticky-top">
+                    <tr>
+                        <th class="ps-4">Tarih</th>
+                        <th>Kullanıcı</th>
+                        <th>İşlem Türü</th>
+                        <th class="pe-4">Açıklama</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var log in Model.KendiLoglari)
+                    {
+                        string okunakliTur = log.IslemTuru.StartsWith("RAPOR_TALEP_")
+                        ? "Rapor Talebi"
+                        : (log.IslemTuru.StartsWith("RAPOR_DURUM_") ? "Rapor Durumu" : log.IslemTuru);
+
+                        <tr>
+                            <td class="ps-4 text-nowrap">@log.Tarih.ToString("dd.MM.yyyy HH:mm")</td>
+                            <td>@(log.Kullanici?.AdSoyad ?? "Sistem")</td>
+                            <td><span class="badge bg-secondary">@okunakliTur</span></td>
+                            <td class="pe-4">@log.Aciklama</td>
                         </tr>
                     }
                 </tbody>

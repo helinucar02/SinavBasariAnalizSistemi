@@ -189,6 +189,10 @@ namespace SinavBasariAnalizSistemi.Services
             var finalSinavIds = sinavlar.Where(s => s.Tur == SinavTuru.Final).Select(s => s.Id).ToHashSet();
             var butSinavIds = sinavlar.Where(s => s.Tur == SinavTuru.Butunleme).Select(s => s.Id).ToHashSet();
 
+            // Derse henüz hiç Final veya Bütünleme sınavı girilmemiş mi kontrol et
+            bool finalVeyaButSinaviTanimli = finalSinavIds.Count > 0 || (butunlemeGecer && butSinavIds.Count > 0);
+            bool vizeSinaviTanimli = vizeSinavIds.Count > 0;
+
             var mevcutKayitlar = await _context.DonemDegerlendirmeler
                 .Where(dd => dd.DersId == dersId)
                 .ToDictionaryAsync(dd => dd.OgrenciId, cancellationToken);
@@ -220,7 +224,21 @@ namespace SinavBasariAnalizSistemi.Services
                 decimal etkinFinal = butKullanildi ? butPuan!.Value : (finalHam ?? 0m);
                 decimal etkinVize = vizePuan ?? 0m;
 
-                decimal donemSonuPuan = Math.Round((etkinVize * vizeOran / 100m) + (etkinFinal * finalOran / 100m), 2);
+                decimal donemSonuPuan;
+                if (vizeSinaviTanimli && !finalVeyaButSinaviTanimli)
+                {
+                    // Yalnızca Vize girilmiş, Final henüz yapılmamışsa sıfırla çarpma
+                    donemSonuPuan = etkinVize;
+                }
+                else if (!vizeSinaviTanimli && finalVeyaButSinaviTanimli)
+                {
+                    donemSonuPuan = etkinFinal;
+                }
+                else
+                {
+                    donemSonuPuan = Math.Round((etkinVize * vizeOran / 100m) + (etkinFinal * finalOran / 100m), 2);
+                }
+
                 string harfNotu = HarfNotuBul(donemSonuPuan, kural.Araliklari);
 
                 if (harfDagilimi.ContainsKey(harfNotu)) harfDagilimi[harfNotu]++;

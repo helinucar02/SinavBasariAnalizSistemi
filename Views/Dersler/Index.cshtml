@@ -1,189 +1,428 @@
 ﻿@model IEnumerable<SinavBasariAnalizSistemi.Models.Ders>
+@using SinavBasariAnalizSistemi.Models
 
 @{
     ViewData["Title"] = "Ders Panosu";
-    var atanmisDersIdler = ViewBag.AtanmisDersIdler as List<int> ?? new List<int>();
-    string aktifYil = ViewBag.AktifAkademikYil as string ?? "";
-    string aktifDonem = ViewBag.AktifDonem as string ?? "";
-    string aktifDonemAdi = ViewBag.AktifDonemAdi as string ?? "";
-    string digerDonem = aktifDonem == "Guz" ? "Bahar" : "Guz";
-    string digerDonemEtiketi = digerDonem == "Guz" ? "Güz Dönemi (Pasif)" : "Bahar Dönemi (Pasif)";
+    var aktifSekme = (ViewBag.AktifSekme as string ?? Context.Request.Query["aktifSekme"].ToString() ?? "dersler").ToLowerInvariant();
+    if (string.IsNullOrWhiteSpace(aktifSekme)) aktifSekme = "dersler";
 
-    var yillar = (Model ?? Enumerable.Empty<SinavBasariAnalizSistemi.Models.Ders>())
-        .Select(d => d.AkademikYil)
-        .Where(y => !string.IsNullOrWhiteSpace(y))
-        .Append("2026-2027")
-        .Append("2025-2026")
-        .Append(aktifYil)
+    var aktifYil = ViewBag.AktifAkademikYil as string ?? "";
+    var aktifDonem = ViewBag.AktifDonem as string ?? "";
+    var aktifDonemAdi = ViewBag.AktifDonemAdi as string ?? "";
+    bool sadeceBenim = ViewBag.SadeceBenim is bool b && b;
+    var atanmisIdler = ViewBag.AtanmisDersIdler as List<int> ?? new List<int>();
+    var disFakulteTaleplerim = ViewBag.DisFakulteTaleplerim as List<DenetimKaydi> ?? new List<DenetimKaydi>();
+    var raporTalepBildirimleri = ViewBag.RaporTalepBildirimleri as List<(int DersId, string DersKodu, string DersAdi, string Mesaj, DateTime Tarih)>
+        ?? new List<(int DersId, string DersKodu, string DersAdi, string Mesaj, DateTime Tarih)>();
+
+    var islemKayitlarim = ViewBag.IslemKayitlarim as List<DenetimKaydi> ?? new List<DenetimKaydi>();
+    var islemTurleri = ViewBag.IslemTurleri as List<string> ?? new List<string>();
+    var seciliIslemTuru = ViewBag.SeciliIslemTuru as string ?? "";
+    var aramaMetni = ViewBag.AramaMetni as string ?? "";
+    bool tumunuGoster = ViewBag.TumunuGoster is bool tg && tg;
+    int toplamLogSayisi = ViewBag.ToplamLogSayisi is int tls ? tls : islemKayitlarim.Count;
+
+    var seciliYil = Context.Request.Query["akademikYil"].ToString();
+    var seciliDonem = Context.Request.Query["donem"].ToString();
+
+    var yillar = Model.Select(d => d.AkademikYil)
         .Where(y => !string.IsNullOrWhiteSpace(y))
         .Distinct()
         .OrderByDescending(y => y)
         .ToList();
 
-    string varsayilanSeciliYil = !string.IsNullOrWhiteSpace(aktifYil) && yillar.Contains(aktifYil)
-        ? aktifYil
-        : (yillar.FirstOrDefault() ?? "2026-2027");
+    if (string.IsNullOrWhiteSpace(seciliYil))
+    {
+        seciliYil = !string.IsNullOrWhiteSpace(aktifYil) && yillar.Contains(aktifYil)
+            ? aktifYil
+            : (yillar.FirstOrDefault() ?? "");
+    }
+
+    var filtrelenmisDersler = Model.Where(d =>
+        (string.IsNullOrWhiteSpace(seciliYil) || d.AkademikYil == seciliYil) &&
+        (string.IsNullOrWhiteSpace(seciliDonem) || d.Donem.ToString() == seciliDonem)
+    ).ToList();
 }
 
-<div class="container-fluid py-4 px-4 mb-5">
-    <!-- Üst Filtre Alanı -->
-    <div class="d-flex flex-wrap align-items-center justify-content-between mb-4 gap-3">
-        <div class="d-flex flex-wrap align-items-center gap-3">
-            <div class="d-flex align-items-center gap-2">
-                <label class="fw-bold text-secondary small mb-0">Akademik Yıl:</label>
-                <select id="akademikYilSecim" class="form-select form-select-sm rounded-3 shadow-sm border-0 bg-white" style="width: 150px;" onchange="dersleriFiltrele()">
-                    <option value="Tumu">Tümü</option>
-                    @foreach (var yil in yillar)
-                    {
-                        if (yil == varsayilanSeciliYil)
-                        {
-                            <option value="@yil" selected>@yil</option>
-                        }
-                        else
-                        {
-                            <option value="@yil">@yil</option>
-                        }
-                    }
-                </select>
-            </div>
+@if (TempData["Basari"] != null)
+{
+    <div class="alert alert-success border-0 shadow-sm py-2 px-3 small mb-3">@TempData["Basari"]</div>
+}
+@if (TempData["Hata"] != null)
+{
+    <div class="alert alert-danger border-0 shadow-sm py-2 px-3 small mb-3">@TempData["Hata"]</div>
+}
 
-            <div class="d-flex align-items-center gap-2">
-                <label class="fw-bold text-secondary small mb-0">Dönem:</label>
-                <select id="donemDurumSecim" class="form-select form-select-sm rounded-3 shadow-sm border-0 bg-white" style="width: 220px;" onchange="dersleriFiltrele()">
-                    <option value="Tumu" selected>Tüm Dönemler (Güz &amp; Bahar)</option>
-                    @if (!string.IsNullOrEmpty(aktifDonem))
+@if (aktifSekme == "loglar" && (User.IsInRole("OgretimUyesi") || User.IsInRole("YardimciOgretimElemani")))
+{
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white py-2 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="fw-semibold text-dark">
+                İşlem Kayıtlarım
+                <span class="badge bg-secondary ms-1">
+                    @(tumunuGoster ? $"Tümü ({toplamLogSayisi})" : $"Son {islemKayitlarim.Count} / {toplamLogSayisi}")
+                </span>
+            </span>
+            <div class="d-flex flex-wrap gap-2">
+                @if (!tumunuGoster && toplamLogSayisi > 30)
+                {
+                    <a asp-action="Index"
+                       asp-route-aktifSekme="loglar"
+                       asp-route-sadeceBenim="@sadeceBenim"
+                       asp-route-tumunuGoster="true"
+                       asp-route-arama="@aramaMetni"
+                       asp-route-islemTuru="@seciliIslemTuru"
+                       class="btn btn-sm btn-outline-primary">
+                        Tümünü Göster (@toplamLogSayisi)
+                    </a>
+                }
+                else if (tumunuGoster)
+                {
+                    <a asp-action="Index"
+                       asp-route-aktifSekme="loglar"
+                       asp-route-sadeceBenim="@sadeceBenim"
+                       asp-route-tumunuGoster="false"
+                       asp-route-arama="@aramaMetni"
+                       asp-route-islemTuru="@seciliIslemTuru"
+                       class="btn btn-sm btn-outline-secondary">
+                        Son 30 İşleme Dön
+                    </a>
+                }
+                <a asp-action="IslemKayitlarimPdf"
+                   asp-route-arama="@aramaMetni"
+                   asp-route-islemTuru="@seciliIslemTuru"
+                   class="btn btn-sm btn-danger">
+                    <i class="fa-solid fa-file-pdf me-1"></i> PDF İndir
+                </a>
+                <a asp-action="Index"
+                   asp-route-aktifSekme="dersler"
+                   asp-route-sadeceBenim="@sadeceBenim"
+                   class="btn btn-sm btn-outline-secondary">
+                    Derslere Dön
+                </a>
+            </div>
+        </div>
+        <div class="card-body border-bottom bg-light py-2 px-4">
+            <form asp-action="Index" method="get" class="row g-2 align-items-center">
+                <input type="hidden" name="aktifSekme" value="loglar" />
+                <input type="hidden" name="sadeceBenim" value="@sadeceBenim.ToString().ToLower()" />
+                <input type="hidden" name="tumunuGoster" value="@tumunuGoster.ToString().ToLower()" />
+                <div class="col-md-4">
+                    <select name="islemTuru" class="form-select form-select-sm">
+                        <option value="">Tüm İşlem Türleri</option>
+                        @foreach (var tur in islemTurleri)
+                        {
+                            <option value="@tur" selected="@(seciliIslemTuru == tur ? "selected" : null)">
+                                @(tur.StartsWith("RAPOR_TALEP_") ? "Rapor Talebi" : (tur.StartsWith("RAPOR_DURUM_") ? "Rapor Durum Güncelleme" : tur))
+                            </option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-5">
+                    <input type="text" name="arama" value="@aramaMetni" class="form-control form-control-sm" placeholder="Kullanıcı adı veya açıklamada ara..." />
+                </div>
+                <div class="col-md-3 d-flex gap-1">
+                    <button type="submit" class="btn btn-sm btn-primary w-100">Filtrele</button>
+                    <a asp-action="Index" asp-route-aktifSekme="loglar" asp-route-sadeceBenim="@sadeceBenim" class="btn btn-sm btn-outline-secondary">Temizle</a>
+                </div>
+            </form>
+        </div>
+        <div class="card-body table-responsive p-0" style="max-height: calc(100vh - 260px); overflow-y: auto;">
+            <table class="table table-hover mb-0 small">
+                <thead class="table-light sticky-top">
+                    <tr>
+                        <th class="ps-4">Tarih</th>
+                        <th>Kullanıcı</th>
+                        <th>İşlem Türü</th>
+                        <th class="pe-4">Açıklama</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!islemKayitlarim.Any())
                     {
-                        <option value="Aktif">Aktif Dönem - @(aktifDonem == "Guz" ? "Güz" : "Bahar")</option>
-                        <option value="@digerDonem">@digerDonemEtiketi</option>
+                        <tr>
+                            <td colspan="4" class="text-center py-4 text-muted">
+                                Seçili filtreye uygun işlem kaydı bulunamadı.
+                            </td>
+                        </tr>
                     }
                     else
                     {
-                        <option value="Guz">Güz Dönemi</option>
-                        <option value="Bahar">Bahar Dönemi</option>
+                        @foreach (var log in islemKayitlarim)
+                        {
+                            string okunakliTur = log.IslemTuru.StartsWith("RAPOR_TALEP_")
+                            ? "Rapor Talebi"
+                            : (log.IslemTuru.StartsWith("RAPOR_DURUM_") ? "Rapor Durumu" : log.IslemTuru);
+
+                            <tr>
+                                <td class="ps-4 text-nowrap">@log.Tarih.ToString("dd.MM.yyyy HH:mm")</td>
+                                <td>@(log.Kullanici?.AdSoyad ?? log.Kullanici?.UserName ?? "Sistem")</td>
+                                <td><span class="badge bg-secondary">@okunakliTur</span></td>
+                                <td class="pe-4">@log.Aciklama</td>
+                            </tr>
+                        }
                     }
-                    <option value="Arsiv">Arşivlenmiş Dersler</option>
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+else
+{
+    <div class="container-fluid px-2">
+        <form asp-action="Index" method="get" class="d-flex flex-wrap align-items-center gap-3 mb-3">
+            <input type="hidden" name="aktifSekme" value="dersler" />
+            <input type="hidden" name="sadeceBenim" value="@sadeceBenim.ToString().ToLower()" />
+
+            <div class="d-flex align-items-center gap-2">
+                <label class="fw-semibold text-secondary small mb-0">Akademik Yıl:</label>
+                <select name="akademikYil" class="form-select form-select-sm bg-white" style="width: 150px;" onchange="this.form.submit()">
+                    @foreach (var y in yillar)
+                    {
+                        <option value="@y" selected="@(seciliYil == y ? "selected" : null)">@y</option>
+                    }
                 </select>
             </div>
+
+            <div class="d-flex align-items-center gap-2">
+                <label class="fw-semibold text-secondary small mb-0">Dönem:</label>
+                <select name="donem" class="form-select form-select-sm bg-white" style="width: 225px;" onchange="this.form.submit()">
+                    <option value="" selected="@(string.IsNullOrWhiteSpace(seciliDonem) ? "selected" : null)">Tüm Dönemler (Güz &amp; Bahar)</option>
+                    <option value="Guz" selected="@(seciliDonem == "Guz" ? "selected" : null)">Güz</option>
+                    <option value="Bahar" selected="@(seciliDonem == "Bahar" ? "selected" : null)">Bahar</option>
+                </select>
+            </div>
+        </form>
+
+        @if (User.IsInRole("BolumBaskani") || User.IsInRole("Admin"))
+        {
+            <div class="btn-group btn-group-sm mb-3" role="group">
+                <a asp-action="Index"
+                   asp-route-sadeceBenim="false"
+                   asp-route-akademikYil="@seciliYil"
+                   asp-route-donem="@seciliDonem"
+                   class="btn @( !sadeceBenim ? "btn-dark fw-semibold" : "btn-outline-primary bg-white" )">
+                    Tüm Bölüm Dersleri
+                </a>
+                <a asp-action="Index"
+                   asp-route-sadeceBenim="true"
+                   asp-route-akademikYil="@seciliYil"
+                   asp-route-donem="@seciliDonem"
+                   class="btn @( sadeceBenim ? "btn-dark fw-semibold" : "btn-outline-primary bg-white" )">
+                    <i class="fa-solid fa-chalkboard-user me-1"></i> Derslerim (Öğretim Üyesi)
+                </a>
+            </div>
+        }
+
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+            @if (User.IsInRole("OgretimUyesi") || User.IsInRole("BolumBaskani") || User.IsInRole("Admin"))
+            {
+                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 bg-white" data-bs-toggle="modal" data-bs-target="#disFakulteTalepModal">
+                    <i class="fa-solid fa-building-circle-arrow-right me-1"></i> Dış Fakülte Ders Talebi
+                </button>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(aktifDonemAdi))
+            {
+                <span class="badge rounded-pill bg-success bg-opacity-10 text-success border border-success-subtle px-3 py-2 fw-semibold">
+                    Aktif Dönem: @aktifDonemAdi
+                </span>
+            }
+
+            @if (User.IsInRole("BolumBaskani") || User.IsInRole("Admin"))
+            {
+                <a asp-action="Create" class="btn btn-primary btn-sm rounded-pill px-3 ms-auto">
+                    <i class="fa-solid fa-plus me-1"></i> Yeni Ders Ekle
+                </a>
+            }
         </div>
 
-        @if (!string.IsNullOrEmpty(aktifDonemAdi))
+        @if (raporTalepBildirimleri.Count > 0)
         {
-            <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle px-3 py-2 rounded-pill">
-                Aktif Dönem: @aktifDonemAdi
-            </span>
-        }
-    </div>
-
-    <!-- Ders Kartları Grid Yapısı -->
-    <div class="row g-4" id="derslerListesi">
-        @if (Model != null && Model.Any())
-        {
-            @foreach (var ders in Model)
-            {
-                bool arsivliMi = ders.AkademikDonem?.ArsivlendiMi == true;
-                string donemStr = ders.Donem.ToString();
-                bool aktifDonemdeMi = !arsivliMi && (string.IsNullOrEmpty(aktifDonem) || (ders.AkademikYil == aktifYil && donemStr == aktifDonem));
-                bool islemYetkili = aktifDonemdeMi && atanmisDersIdler.Contains(ders.Id);
-
-                <div class="col-md-4 col-lg-3 ders-kart"
-                     data-yil="@ders.AkademikYil"
-                     data-donem="@donemStr"
-                     data-arsiv="@(arsivliMi ? "1" : "0")"
-                     data-aktif="@(aktifDonemdeMi ? "1" : "0")">
-                    <a asp-action="Details" asp-route-id="@ders.Id" class="text-decoration-none">
-                        <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100 position-relative course-card @(!aktifDonemdeMi ? "opacity-75" : "")">
-                            <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
-                                <div class="d-flex align-items-center gap-3">
-                                    <div class="bg-warning bg-opacity-25 text-warning p-2 rounded-3 d-flex align-items-center justify-content-center" style="width: 45px; height: 45px;">
-                                        <i class="fa-solid fa-book fa-lg"></i>
-                                    </div>
-                                    <div>
-                                        <h6 class="fw-bold text-dark mb-0">@ders.DersKodu</h6>
-                                    </div>
-                                </div>
-                                <span class="badge bg-light text-dark border">@(donemStr == "Guz" ? "Güz" : "Bahar")</span>
-                            </div>
-                            <div class="mt-2">
-                                <p class="text-muted small mb-0 text-truncate">@ders.DersAdi</p>
-                                <div class="d-flex flex-wrap gap-1 mt-2">
-                                    <span class="badge bg-light text-secondary border" style="font-size: 0.75rem;">@ders.AkademikYil</span>
-                                    @if (arsivliMi)
-                                    {
-                                        <span class="badge bg-dark text-white" style="font-size: 0.72rem;">
-                                            <i class="fa-solid fa-lock me-1"></i>Arşivli (Salt Okunur)
-                                        </span>
-                                    }
-                                    else if (!aktifDonemdeMi)
-                                    {
-                                        <span class="badge bg-warning bg-opacity-25 text-dark border border-warning-subtle" style="font-size: 0.72rem;">
-                                            <i class="fa-solid fa-lock me-1"></i>Aktif Dönem Dışı (Salt Okunur)
-                                        </span>
-                                    }
-                                    else if (islemYetkili)
-                                    {
-                                        <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle" style="font-size: 0.72rem;">
-                                            <i class="fa-solid fa-pen-to-square me-1"></i>Eğitmen Yetkili
-                                        </span>
-                                    }
-                                    else
-                                    {
-                                        <span class="badge bg-secondary bg-opacity-10 text-secondary border" style="font-size: 0.72rem;">
-                                            <i class="fa-solid fa-eye me-1"></i>İzleme / Rapor
-                                        </span>
-                                    }
-                                </div>
-                            </div>
-                        </div>
-                    </a>
+            <div class="alert alert-warning border-warning shadow-sm mb-4 small" role="alert">
+                <div class="fw-bold mb-1">
+                    <i class="fa-solid fa-bell me-1"></i> Rapor Talebi Bildirimi
                 </div>
-            }
+                <ul class="mb-0 ps-3">
+                    @foreach (var talep in raporTalepBildirimleri)
+                    {
+                        <li class="mb-1">
+                            <strong>@talep.DersKodu - @talep.DersAdi</strong>: @talep.Mesaj
+                            <span class="text-muted">(@talep.Tarih.ToString("dd.MM.yyyy HH:mm"))</span>
+                            <a asp-action="Details" asp-route-id="@talep.DersId" class="btn btn-sm btn-warning text-dark fw-semibold py-0 px-2 ms-1">
+                                Derse Git
+                            </a>
+                            <form asp-action="RaporTalepBildirimKapat" method="post" class="d-inline ms-1">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="dersId" value="@talep.DersId" />
+                                <button type="submit" class="btn btn-sm btn-outline-secondary py-0 px-2" title="Bildirimi Kapat">
+                                    Kapat
+                                </button>
+                            </form>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+
+        @if (!filtrelenmisDersler.Any())
+        {
+            <div class="card border-0 shadow-sm p-4 text-center text-muted">
+                Seçili kriterlere uygun ders kaydı bulunamadı.
+            </div>
         }
         else
         {
-            <div class="col-12 text-center py-5">
-                <p class="text-muted">Yetkiniz kapsamında kayıtlı bir ders bulunmuyor.</p>
+            <div class="row g-3 mb-4">
+                @foreach (var ders in filtrelenmisDersler)
+                {
+                    bool aktifDonemDersiMi = ders.AkademikDonem != null
+                    ? (!ders.AkademikDonem.ArsivlendiMi && ders.AkademikDonem.AktifMi)
+                    : (string.IsNullOrWhiteSpace(aktifYil) || (ders.AkademikYil == aktifYil && ders.Donem.ToString() == aktifDonem));
+
+                    bool atanmisMi = atanmisIdler.Contains(ders.Id);
+                    string donemEtiketi = ders.Donem == Donem.Guz ? "Güz" : "Bahar";
+
+                    <div class="col-12 col-md-6 col-lg-4">
+                        <a asp-action="Details" asp-route-id="@ders.Id" class="text-decoration-none d-block h-100">
+                            <div class="card border-0 shadow-sm h-100" style="border-left: 4px solid #f59e0b !important; border-radius: 10px;">
+                                <div class="card-body p-3 d-flex flex-column justify-content-between">
+                                    <div class="d-flex justify-content-between align-items-center mb-3">
+                                        <div class="d-flex align-items-center gap-3">
+                                            <div class="d-flex align-items-center justify-content-center rounded-3"
+                                                 style="width: 44px; height: 44px; background-color: #fef3c7; color: #d97706;">
+                                                <i class="fa-solid fa-book fs-5"></i>
+                                            </div>
+                                            <span class="fw-bold text-dark fs-5">@ders.DersKodu</span>
+                                        </div>
+                                        <span class="badge bg-white text-secondary border px-2 py-1 fw-normal">@donemEtiketi</span>
+                                    </div>
+
+                                    <div class="text-secondary text-uppercase small fw-medium mb-3 text-truncate" title="@ders.DersAdi">
+                                        @ders.DersAdi
+                                    </div>
+
+                                    <div class="d-flex flex-wrap align-items-center gap-2">
+                                        <span class="badge bg-light text-secondary border fw-normal">@ders.AkademikYil</span>
+
+                                        @if (atanmisMi && aktifDonemDersiMi)
+                                        {
+                                            <span class="badge bg-success bg-opacity-10 text-success border border-success-subtle fw-semibold">
+                                                <i class="fa-solid fa-pen-to-square me-1"></i> İşlem Yetkili
+                                            </span>
+                                        }
+                                        else if (!aktifDonemDersiMi)
+                                        {
+                                            <span class="badge bg-warning bg-opacity-25 text-dark border border-warning-subtle fw-normal">
+                                                <i class="fa-solid fa-lock me-1"></i> Aktif Dönem Dışı (Salt Okunur)
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-light text-secondary border fw-normal">
+                                                <i class="fa-solid fa-eye me-1"></i> İzleme / Rapor
+                                            </span>
+                                        }
+                                    </div>
+                                </div>
+                            </div>
+                        </a>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (disFakulteTaleplerim.Count > 0)
+        {
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-white fw-semibold small">
+                    <i class="fa-solid fa-file-import me-1"></i> Dış Fakülte Ders Taleplerim
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="ps-3" style="width: 160px;">Tarih</th>
+                                    <th>Talep Detayı</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var t in disFakulteTaleplerim)
+                                {
+                                    <tr>
+                                        <td class="ps-3 text-muted">@t.Tarih.ToString("dd.MM.yyyy HH:mm")</td>
+                                        <td>@t.Aciklama</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             </div>
         }
     </div>
-</div>
+}
 
-<style>
-    .course-card {
-        transition: transform 0.2s ease, box-shadow 0.2s ease;
-        border-left: 4px solid #ffc107 !important;
-    }
+@if (User.IsInRole("OgretimUyesi") || User.IsInRole("BolumBaskani") || User.IsInRole("Admin"))
+{
+    <div class="modal fade" id="disFakulteTalepModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form asp-action="DisFakulteDersTalep" method="post">
+                    @Html.AntiForgeryToken()
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold">Dış Fakülte Ders Ekleme Talebi</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label">Fakülte Adı</label>
+                            <input type="text" name="fakulteAdi" class="form-control" required />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Bölüm Adı</label>
+                            <input type="text" name="bolumAdi" class="form-control" />
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-5">
+                                <label class="form-label">Ders Kodu</label>
+                                <input type="text" name="dersKodu" class="form-control" required />
+                            </div>
+                            <div class="col-md-7">
+                                <label class="form-label">Ders Adı</label>
+                                <input type="text" name="dersAdi" class="form-control" required />
+                            </div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <label class="form-label">Kredi</label>
+                                <input type="number" name="kredi" class="form-control" value="3" min="0" max="20" />
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label">AKTS</label>
+                                <input type="number" name="akts" class="form-control" value="5" min="1" max="30" />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">İptal</button>
+                        <button type="submit" class="btn btn-primary">Talep Gönder</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+}
 
-        .course-card:hover {
-            transform: translateY(-4px);
-            box-shadow: 0 10px 20px rgba(0,0,0,0.08) !important;
+@section Scripts {
+    <script>
+        window.sbaAcIslemKayitlari = function () {
+            window.location.href = '@Url.Action("Index", "Dersler", new { aktifSekme = "loglar" })';
+        };
+
+        if (window.location.hash === "#islemKayitlarimAlani") {
+            window.location.replace('@Url.Action("Index", "Dersler", new { aktifSekme = "loglar" })');
         }
-</style>
-
-<script>
-    function dersleriFiltrele() {
-        var secilenYil = document.getElementById('akademikYilSecim').value;
-        var secilenDurum = document.getElementById('donemDurumSecim').value;
-        var kartlar = document.querySelectorAll('.ders-kart');
-
-        kartlar.forEach(function (kart) {
-            var dersYili = kart.getAttribute('data-yil');
-            var dersDonem = kart.getAttribute('data-donem');
-            var arsivMi = kart.getAttribute('data-arsiv') === '1';
-            var aktifMi = kart.getAttribute('data-aktif') === '1';
-
-            var yilUygun = (secilenYil === 'Tumu' || dersYili === secilenYil);
-            var durumUygun = false;
-
-            if (secilenDurum === 'Tumu') durumUygun = true;
-            else if (secilenDurum === 'Aktif') durumUygun = aktifMi;
-            else if (secilenDurum === 'Arsiv') durumUygun = arsivMi;
-            else durumUygun = (!arsivMi && dersDonem === secilenDurum);
-
-            kart.style.display = (yilUygun && durumUygun) ? 'block' : 'none';
-        });
-    }
-
-    document.addEventListener("DOMContentLoaded", function () {
-        dersleriFiltrele();
-    });
-</script>
+    </script>
+}

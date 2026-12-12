@@ -2,6 +2,7 @@
 using Microsoft.EntityFrameworkCore;
 using SinavBasariAnalizSistemi.Data;
 using SinavBasariAnalizSistemi.Models;
+using System.Text.Json;
 
 namespace SinavBasariAnalizSistemi.Services
 {
@@ -47,13 +48,18 @@ namespace SinavBasariAnalizSistemi.Services
 
     public sealed class OrnekKagitSatiri
     {
+        public int OgrenciSinavId { get; set; }
         public string Kategori { get; set; } = string.Empty;
         public string OgrenciNo { get; set; } = string.Empty;
         public string AdSoyad { get; set; } = string.Empty;
+        public string Kitapcik { get; set; } = "A";
         public decimal NihaiPuan { get; set; }
         public string HarfNotu { get; set; } = string.Empty;
         public int DogruSayisi { get; set; }
+        public int YanlisSayisi { get; set; }
+        public int BosSayisi { get; set; }
         public int ToplamSoru { get; set; }
+        public string CevapOzeti { get; set; } = string.Empty;
     }
 
     public sealed class IyilestirmeOnerisiSatiri
@@ -73,6 +79,20 @@ namespace SinavBasariAnalizSistemi.Services
         public string SorumluOgretimElemani { get; set; } = string.Empty;
         public DateTime RaporTarihi { get; set; } = DateTime.Now;
 
+        // Rapor Onay & Gönderim Durumu (Madde 11)
+        public string RaporDurumu { get; set; } = "Taslak"; // Taslak, Gonderildi, RevizyonIstendi
+        public DateTime? GonderimTarihi { get; set; }
+        public string? GonderenKisi { get; set; }
+        public string? RevizyonNotu { get; set; }
+
+        // Genel Değerlendirme Metni (Madde 10)
+        public string GenelDegerlendirmeMetni { get; set; } = string.Empty;
+
+        // Örnek Kâğıt Sayı Seçimi (Madde 6)
+        public int YuksekOrnekSayisi { get; set; } = 1;
+        public int OrtaOrnekSayisi { get; set; } = 1;
+        public int DusukOrnekSayisi { get; set; } = 1;
+
         public double BasariEsigi { get; set; } = 50.0;
         public int KayitliOgrenciSayisi { get; set; }
         public double KatilimOrani { get; set; }
@@ -87,7 +107,7 @@ namespace SinavBasariAnalizSistemi.Services
         public int AiOnayliSayisi { get; set; }
         public int ElleEslesenSayisi { get; set; }
         public int EslesmeyenSoruSayisi { get; set; }
-        public string AnalizMotoruBilgisi { get; set; } = "Gemini AI";
+        public string AnalizMotoruBilgisi { get; set; } = "Analiz Motoru";
 
         public List<CiktiOzetSatiri> CiktiOzetleri { get; set; } = new();
         public List<SoruAnalizSatiri> SoruAnalizleri { get; set; } = new();
@@ -110,9 +130,84 @@ namespace SinavBasariAnalizSistemi.Services
             _yapayZekaServisi = yapayZekaServisi;
         }
 
+        public async Task<(string Durum, DateTime? Tarih, string? Gonderen, string? RevizyonNotu)> RaporDurumuGetirAsync(
+            int sinavId,
+            CancellationToken cancellationToken = default)
+        {
+            string islemTuru = $"SinavRaporDurum_{sinavId}";
+            var sonKayit = await _context.DenetimKayitlari
+                .Include(d => d.Kullanici)
+                .Where(d => d.IslemTuru == islemTuru)
+                .OrderByDescending(d => d.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (sonKayit == null || string.IsNullOrWhiteSpace(sonKayit.Aciklama))
+            {
+                return ("Taslak", null, null, null);
+            }
+
+            try
+            {
+                using var doc = JsonDocument.Parse(sonKayit.Aciklama);
+                var root = doc.RootElement;
+                string durum = root.TryGetProperty("Durum", out var dProp) ? (dProp.GetString() ?? "Taslak") : "Taslak";
+                string? revizyon = root.TryGetProperty("RevizyonNotu", out var rProp) ? rProp.GetString() : null;
+                return (durum, sonKayit.Tarih, sonKayit.Kullanici?.AdSoyad, revizyon);
+            }
+            catch
+            {
+                if (sonKayit.Aciklama.Contains("Gonderildi", StringComparison.OrdinalIgnoreCase))
+                    return ("Gonderildi", sonKayit.Tarih, sonKayit.Kullanici?.AdSoyad, null);
+                if (sonKayit.Aciklama.Contains("Revizyon", StringComparison.OrdinalIgnoreCase))
+                    return ("RevizyonIstendi", sonKayit.Tarih, sonKayit.Kullanici?.AdSoyad, sonKayit.Aciklama);
+                return ("Taslak", sonKayit.Tarih, sonKayit.Kullanici?.AdSoyad, null);
+            }
+        }
+
+        public async Task<string> GenelDegerlendirmeGetirAsync(
+            int sinavId,
+            CancellationToken cancellationToken = default)
+        {
+            string islemTuru = $"SinavGenelDegerlendirme_{sinavId}";
+            var kayit = await _context.DenetimKayitlari
+                .Where(d => d.IslemTuru == islemTuru)
+                .OrderByDescending(d => d.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            return kayit?.Aciklama ?? string.Empty;
+        }
+
+        public async Task<(int Yuksek, int Orta, int Dusuk)> OrnekKagitAyarGetirAsync(
+            int sinavId,
+            CancellationToken cancellationToken = default)
+        {
+            string islemTuru = $"SinavOrnekKagitAyar_{sinavId}";
+            var kayit = await _context.DenetimKayitlari
+                .Where(d => d.IslemTuru == islemTuru)
+                .OrderByDescending(d => d.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (kayit == null || string.IsNullOrWhiteSpace(kayit.Aciklama))
+                return (1, 1, 1);
+
+            var parcalar = kayit.Aciklama.Split(',');
+            if (parcalar.Length == 3 &&
+                int.TryParse(parcalar[0], out int y) &&
+                int.TryParse(parcalar[1], out int o) &&
+                int.TryParse(parcalar[2], out int d))
+            {
+                return (Math.Clamp(y, 0, 10), Math.Clamp(o, 0, 10), Math.Clamp(d, 0, 10));
+            }
+
+            return (1, 1, 1);
+        }
+
         public async Task<SinavAnalizRaporVerisi?> RaporVerisiHazirlaAsync(
             int dersId,
             int? sinavId = null,
+            int? yuksekAdet = null,
+            int? ortaAdet = null,
+            int? dusukAdet = null,
             CancellationToken cancellationToken = default)
         {
             var ders = await _context.Dersler
@@ -130,6 +225,15 @@ namespace SinavBasariAnalizSistemi.Services
                     .FirstOrDefaultAsync(cancellationToken);
 
             if (sinav == null) return null;
+
+            var (raporDurumu, gonderimTarihi, gonderenKisi, revizyonNotu) =
+                await RaporDurumuGetirAsync(sinav.Id, cancellationToken);
+            var kayitliGenelDegerlendirme = await GenelDegerlendirmeGetirAsync(sinav.Id, cancellationToken);
+            var kayitliOrnekAyar = await OrnekKagitAyarGetirAsync(sinav.Id, cancellationToken);
+
+            int seciliYuksek = Math.Clamp(yuksekAdet ?? kayitliOrnekAyar.Yuksek, 0, 10);
+            int seciliOrta = Math.Clamp(ortaAdet ?? kayitliOrnekAyar.Orta, 0, 10);
+            int seciliDusuk = Math.Clamp(dusukAdet ?? kayitliOrnekAyar.Dusuk, 0, 10);
 
             var aktifKural = await _context.NotlandirmaKurallari
                 .Include(k => k.Araliklari)
@@ -182,6 +286,7 @@ namespace SinavBasariAnalizSistemi.Services
                 .Include(os => os.Ogrenci)
                 .Where(os => os.SinavId == sinav.Id)
                 .OrderByDescending(os => os.NihaiPuan)
+                .ThenBy(os => os.Ogrenci != null ? os.Ogrenci.OgrenciNo : "")
                 .ToListAsync(cancellationToken);
 
             var girenOgrenciIds = ogrenciSinavlar.Select(os => os.OgrenciId).ToHashSet();
@@ -200,11 +305,46 @@ namespace SinavBasariAnalizSistemi.Services
                 .GroupBy(c => (c.OgrenciSinavId, c.SoruId))
                 .ToDictionary(g => g.Key, g => g.First());
 
+            var kitapcikEslesmeKayitlari = await _context.KitapcikSoruEslestirmeleri
+                .Where(k => k.SinavId == sinav.Id)
+                .ToListAsync(cancellationToken);
+
+            var kitapcikKarsilikSozlugu = kitapcikEslesmeKayitlari
+                .GroupBy(k => (k.KitapcikHarfi.Trim().ToUpperInvariant(), k.AKarsilikSoruNo))
+                .ToDictionary(g => g.Key, g => g.First().KitapcikSoruNo);
+
+            var soruNoToId = sorular.ToDictionary(s => s.SoruNo, s => s.Id);
+            var ogrenciKitapcikSozlugu = ogrenciSinavlar
+                .ToDictionary(os => os.Id, os => (os.Kitapcik ?? "A").Trim().ToUpperInvariant());
+
+            OgrenciCevap? OgrenciSoruCevabiniBul(OgrenciSinav os, Soru aSoru)
+            {
+                string kHarf = ogrenciKitapcikSozlugu.GetValueOrDefault(os.Id, "A");
+                int hedefSoruId = aSoru.Id;
+
+                if (kHarf != "A" &&
+                    kitapcikKarsilikSozlugu.TryGetValue((kHarf, aSoru.SoruNo), out int karsilikSoruNo) &&
+                    soruNoToId.TryGetValue(karsilikSoruNo, out int eslesenSoruId))
+                {
+                    hedefSoruId = eslesenSoruId;
+                }
+
+                return cevapSozlugu.TryGetValue((os.Id, hedefSoruId), out var cvp) ? cvp : null;
+            }
+
             int toplamOgrenci = ogrenciSinavlar.Count;
 
-            int grupBoyutu = Math.Max(1, (int)Math.Round(toplamOgrenci * 0.27));
-            var ustGrupIds = ogrenciSinavlar.Take(grupBoyutu).Select(x => x.Id).ToHashSet();
-            var altGrupIds = ogrenciSinavlar.TakeLast(grupBoyutu).Select(x => x.Id).ToHashSet();
+            int grupBoyutu = toplamOgrenci > 0
+                ? Math.Clamp((int)Math.Round(toplamOgrenci * 0.27), 1, Math.Max(1, toplamOgrenci / 2))
+                : 0;
+
+            var ustGrupIds = grupBoyutu > 0
+                ? ogrenciSinavlar.Take(grupBoyutu).Select(x => x.Id).ToHashSet()
+                : new HashSet<int>();
+
+            var altGrupIds = grupBoyutu > 0
+                ? ogrenciSinavlar.TakeLast(grupBoyutu).Select(x => x.Id).ToHashSet()
+                : new HashSet<int>();
 
             var ciktiSozlugu = ogrenmeCiktilari.ToDictionary(o => o.Id);
 
@@ -228,7 +368,8 @@ namespace SinavBasariAnalizSistemi.Services
 
                 foreach (var os in ogrenciSinavlar)
                 {
-                    if (cevapSozlugu.TryGetValue((os.Id, s.Id), out var cvp))
+                    var cvp = OgrenciSoruCevabiniBul(os, s);
+                    if (cvp != null)
                     {
                         if (acikUcluMu)
                         {
@@ -423,8 +564,7 @@ namespace SinavBasariAnalizSistemi.Services
 
             foreach (var os in ogrenciSinavlar)
             {
-                int dSayi = sorular.Count(s =>
-                    cevapSozlugu.TryGetValue((os.Id, s.Id), out var c) && c.DogruMu == true);
+                int dSayi = sorular.Count(s => OgrenciSoruCevabiniBul(os, s)?.DogruMu == true);
                 ogrenciDogruSayilari[os.Id] = dSayi;
 
                 string harf = HarfNotuHesapla(os.NihaiPuan, araliklar);
@@ -433,28 +573,113 @@ namespace SinavBasariAnalizSistemi.Services
                 else harfDagilimi[harf] = 1;
             }
 
+            // Madde 6: Yüksek, Orta ve Düşük başarı düzeyinden belirlenen sayıda örnek kâğıt seçimi
             var ornekKagitlar = new List<OrnekKagitSatiri>();
             if (ogrenciSinavlar.Count > 0)
             {
-                var adaylar = new List<(string Etiket, OgrenciSinav Kayit)>
-                {
-                    ("Yüksek Başarı Örneği", ogrenciSinavlar.First()),
-                    ("Orta Başarı Örneği", ogrenciSinavlar[ogrenciSinavlar.Count / 2]),
-                    ("Düşük Başarı Örneği", ogrenciSinavlar.Last())
-                };
+                var kullanilanIds = new HashSet<int>();
 
-                foreach (var (etiket, kayit) in adaylar)
+                OrnekKagitSatiri SatirOlustur(string kategoriEtiketi, OgrenciSinav kayit)
                 {
-                    ornekKagitlar.Add(new OrnekKagitSatiri
+                    int d = 0, y = 0, b = 0;
+                    var cevapParcalari = new List<string>();
+                    foreach (var s in sorular)
                     {
-                        Kategori = etiket,
+                        var cvp = OgrenciSoruCevabiniBul(kayit, s);
+                        string verilen = cvp == null
+                            ? "-"
+                            : (s.SoruTipi == SinavSekli.AcikUclu
+                                ? $"{cvp.AlinanPuan:0.##}p"
+                                : (string.IsNullOrWhiteSpace(cvp.VerilenSik) ? "-" : cvp.VerilenSik.Trim().ToUpperInvariant()));
+
+                        if (cvp?.DogruMu == true)
+                        {
+                            d++;
+                            cevapParcalari.Add($"S{s.SoruNo}:{verilen}(D)");
+                        }
+                        else if (verilen == "-")
+                        {
+                            b++;
+                            cevapParcalari.Add($"S{s.SoruNo}:-(B)");
+                        }
+                        else
+                        {
+                            y++;
+                            cevapParcalari.Add($"S{s.SoruNo}:{verilen}(Y)");
+                        }
+                    }
+
+                    return new OrnekKagitSatiri
+                    {
+                        OgrenciSinavId = kayit.Id,
+                        Kategori = kategoriEtiketi,
                         OgrenciNo = kayit.Ogrenci?.OgrenciNo ?? "-",
                         AdSoyad = kayit.Ogrenci?.AdSoyad ?? "-",
+                        Kitapcik = (kayit.Kitapcik ?? "A").Trim().ToUpperInvariant(),
                         NihaiPuan = kayit.NihaiPuan,
                         HarfNotu = ogrenciHarfNotlari.GetValueOrDefault(kayit.Id, "-"),
-                        DogruSayisi = ogrenciDogruSayilari.GetValueOrDefault(kayit.Id, 0),
-                        ToplamSoru = sorular.Count
-                    });
+                        DogruSayisi = d,
+                        YanlisSayisi = y,
+                        BosSayisi = b,
+                        ToplamSoru = sorular.Count,
+                        CevapOzeti = string.Join(", ", cevapParcalari)
+                    };
+                }
+
+                // 1. Yüksek başarı düzeyi
+                var yuksekAdaylar = ogrenciSinavlar.Take(seciliYuksek).ToList();
+                for (int i = 0; i < yuksekAdaylar.Count; i++)
+                {
+                    var k = yuksekAdaylar[i];
+                    if (kullanilanIds.Add(k.Id))
+                    {
+                        string etiket = yuksekAdaylar.Count > 1 ? $"Yüksek Başarı #{i + 1}" : "Yüksek Başarı Örneği";
+                        ornekKagitlar.Add(SatirOlustur(etiket, k));
+                    }
+                }
+
+                // 2. Orta başarı düzeyi (medyan etrafından seç)
+                if (seciliOrta > 0)
+                {
+                    int ortaMerkez = ogrenciSinavlar.Count / 2;
+                    var ortaAdaylar = ogrenciSinavlar
+                        .Select((os, idx) => new { os, uzaklik = Math.Abs(idx - ortaMerkez) })
+                        .Where(x => !kullanilanIds.Contains(x.os.Id))
+                        .OrderBy(x => x.uzaklik)
+                        .Take(seciliOrta)
+                        .Select(x => x.os)
+                        .ToList();
+
+                    for (int i = 0; i < ortaAdaylar.Count; i++)
+                    {
+                        var k = ortaAdaylar[i];
+                        if (kullanilanIds.Add(k.Id))
+                        {
+                            string etiket = ortaAdaylar.Count > 1 ? $"Orta Başarı #{i + 1}" : "Orta Başarı Örneği";
+                            ornekKagitlar.Add(SatirOlustur(etiket, k));
+                        }
+                    }
+                }
+
+                // 3. Düşük başarı düzeyi
+                if (seciliDusuk > 0)
+                {
+                    var dusukAdaylar = ogrenciSinavlar
+                        .AsEnumerable()
+                        .Reverse()
+                        .Where(x => !kullanilanIds.Contains(x.Id))
+                        .Take(seciliDusuk)
+                        .ToList();
+
+                    for (int i = 0; i < dusukAdaylar.Count; i++)
+                    {
+                        var k = dusukAdaylar[i];
+                        if (kullanilanIds.Add(k.Id))
+                        {
+                            string etiket = dusukAdaylar.Count > 1 ? $"Düşük Başarı #{i + 1}" : "Düşük Başarı Örneği";
+                            ornekKagitlar.Add(SatirOlustur(etiket, k));
+                        }
+                    }
                 }
             }
 
@@ -479,6 +704,14 @@ namespace SinavBasariAnalizSistemi.Services
                 BolumAdi = ders.Bolum?.Ad ?? "Bilgisayar Mühendisliği",
                 SorumluOgretimElemani = sorumlu,
                 RaporTarihi = DateTime.Now,
+                RaporDurumu = raporDurumu,
+                GonderimTarihi = gonderimTarihi,
+                GonderenKisi = gonderenKisi,
+                RevizyonNotu = revizyonNotu,
+                GenelDegerlendirmeMetni = kayitliGenelDegerlendirme,
+                YuksekOrnekSayisi = seciliYuksek,
+                OrtaOrnekSayisi = seciliOrta,
+                DusukOrnekSayisi = seciliDusuk,
                 BasariEsigi = basariEsigi,
                 KayitliOgrenciSayisi = referansKayitli,
                 KatilimOrani = katilimOrani,
@@ -502,6 +735,42 @@ namespace SinavBasariAnalizSistemi.Services
                 OgrenciHarfNotlari = ogrenciHarfNotlari,
                 OrnekKagitlar = ornekKagitlar
             };
+        }
+
+        public string OtomatikGenelDegerlendirmeTaslagiOlustur(SinavAnalizRaporVerisi rapor)
+        {
+            var basariliOcler = rapor.CiktiOzetleri
+                .Where(c => c.SoruSayisi > 0 && c.EsigiGectiMi)
+                .Select(c => $"{c.Cikti.Kod} (%{c.BasariOrani:0.0})")
+                .ToList();
+
+            var zayifOcler = rapor.CiktiOzetleri
+                .Where(c => c.SoruSayisi > 0 && !c.EsigiGectiMi)
+                .OrderBy(c => c.BasariOrani)
+                .Select(c => $"{c.Cikti.Kod} (%{c.BasariOrani:0.0})")
+                .ToList();
+
+            var zorSorular = rapor.SoruAnalizleri
+                .Where(s => s.MaddeGucluk < 0.25)
+                .Select(s => $"Soru {s.Soru.SoruNo} (%{s.BasariOrani:0.0})")
+                .ToList();
+
+            string basariliMetin = basariliOcler.Any()
+                ? string.Join(", ", basariliOcler)
+                : "henüz hedef eşiği (%50) aşan öğrenme çıktısı bulunmamaktadır";
+
+            string zayifMetin = zayifOcler.Any()
+                ? string.Join(", ", zayifOcler)
+                : "tüm hedeflenen öğrenme çıktıları başarı eşiğini sağlamıştır";
+
+            string zorSoruMetin = zorSorular.Any()
+                ? $" Öğrencilerin en çok zorlandığı sorular: {string.Join(", ", zorSorular)}."
+                : "";
+
+            return $"{rapor.Ders.DersKodu} {rapor.Ders.DersAdi} dersi {rapor.Sinav.Baslik} sınavına kayıtlı {rapor.KayitliOgrenciSayisi} öğrenciden {rapor.OgrenciSinavlar.Count} öğrenci katılmıştır (Katılım: %{rapor.KatilimOrani:0.0}). " +
+                   $"Sınıf ortalaması {rapor.SinifOrtalamasi:0.00}, medyan {rapor.Medyan:0.00}, standart sapma {rapor.StandartSapma:0.00} olarak gerçekleşmiş; 50 puan ve üzeri başarı oranı %{rapor.GecmeOrani:0.0} olmuştur.\n\n" +
+                   $"Öğrenme çıktıları açısından başarılı olunan kazanımlar: {basariliMetin}. Eşik altında kalan ve desteklenmesi gereken kazanımlar: {zayifMetin}.{zorSoruMetin}\n\n" +
+                   $"İyileştirme Planı: Düşük başarı görülen kazanımlara yönelik ek uygulama çözümleri, kavram pekiştirme etkinlikleri ve takip değerlendirmeleri planlanacaktır.";
         }
 
         private static string HarfNotuHesapla(decimal puan, List<HarfNotuAraligi> araliklar)
@@ -533,7 +802,7 @@ namespace SinavBasariAnalizSistemi.Services
             int? sinavId = null,
             CancellationToken cancellationToken = default)
         {
-            var rapor = await RaporVerisiHazirlaAsync(dersId, sinavId, cancellationToken);
+            var rapor = await RaporVerisiHazirlaAsync(dersId, sinavId, cancellationToken: cancellationToken);
             if (rapor == null) return null;
 
             using var workbook = new XLWorkbook();
@@ -573,6 +842,57 @@ namespace SinavBasariAnalizSistemi.Services
 
             string dosyaAdi = $"{rapor.Ders.DersKodu}_OBS_Sinif_Listesi.xlsx";
             return (ms.ToArray(), dosyaAdi);
+        }
+
+        public async Task<(byte[] Icerik, string DosyaAdi)?> OrnekKagitlarExcelOlusturAsync(
+            int dersId,
+            int? sinavId = null,
+            bool kimlikGizle = false,
+            CancellationToken cancellationToken = default)
+        {
+            var rapor = await RaporVerisiHazirlaAsync(dersId, sinavId, cancellationToken: cancellationToken);
+            if (rapor == null) return null;
+
+            using var workbook = new XLWorkbook();
+            var ws = workbook.Worksheets.Add("OrnekKagitlar");
+
+            ws.Cell(1, 1).Value = "BasariDuzeyi";
+            ws.Cell(1, 2).Value = "OgrenciNo";
+            ws.Cell(1, 3).Value = "AdSoyad";
+            ws.Cell(1, 4).Value = "Kitapcik";
+            ws.Cell(1, 5).Value = "DogruSayisi";
+            ws.Cell(1, 6).Value = "YanlisSayisi";
+            ws.Cell(1, 7).Value = "BosSayisi";
+            ws.Cell(1, 8).Value = "NihaiPuan";
+            ws.Cell(1, 9).Value = "SoruCevapDokumu";
+
+            var header = ws.Range(1, 1, 1, 9);
+            header.Style.Font.Bold = true;
+            header.Style.Fill.BackgroundColor = XLColor.FromHtml("#E9ECEF");
+
+            int row = 2;
+            int sayac = 1;
+            foreach (var kagit in rapor.OrnekKagitlar)
+            {
+                ws.Cell(row, 1).Value = kagit.Kategori;
+                ws.Cell(row, 2).Value = kimlikGizle ? $"Ogrenci #{sayac}" : kagit.OgrenciNo;
+                ws.Cell(row, 3).Value = kimlikGizle ? "*** (Gizli)" : kagit.AdSoyad;
+                ws.Cell(row, 4).Value = kagit.Kitapcik;
+                ws.Cell(row, 5).Value = kagit.DogruSayisi;
+                ws.Cell(row, 6).Value = kagit.YanlisSayisi;
+                ws.Cell(row, 7).Value = kagit.BosSayisi;
+                ws.Cell(row, 8).Value = kagit.NihaiPuan;
+                ws.Cell(row, 9).Value = kagit.CevapOzeti;
+                ws.Cell(row, 8).Style.NumberFormat.Format = "0.00";
+                row++;
+                sayac++;
+            }
+
+            ws.Columns().AdjustToContents();
+
+            using var ms = new MemoryStream();
+            workbook.SaveAs(ms);
+            return (ms.ToArray(), $"{rapor.Ders.DersKodu}_{rapor.Sinav.Tur}_Ornek_Kagitlar.xlsx");
         }
     }
 }
