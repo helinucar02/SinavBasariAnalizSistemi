@@ -20,6 +20,9 @@ namespace SinavBasariAnalizSistemi.Controllers
 
         private async Task<IActionResult> RolBazliYonlendirAsync(ApplicationUser user)
         {
+            if (user.SifreDegistirmeli)
+                return RedirectToAction("SifreDegistir");
+
             var roller = await _userManager.GetRolesAsync(user);
 
             if (roller.Contains("Dekanlik") || roller.Contains("Admin"))
@@ -102,6 +105,12 @@ namespace SinavBasariAnalizSistemi.Controllers
                 return View();
             }
 
+            if (mevcutSifre == yeniSifre)
+            {
+                ViewBag.Hata = "Yeni şifreniz geçici/mevcut şifrenizle aynı olamaz.";
+                return View();
+            }
+
             var user = await _userManager.GetUserAsync(User);
             if (user == null)
                 return RedirectToAction("Login");
@@ -155,7 +164,7 @@ namespace SinavBasariAnalizSistemi.Controllers
                 Email = email.Trim(),
                 AdSoyad = adSoyad.Trim(),
                 PersonelNo = string.IsNullOrWhiteSpace(personelNo) ? "1001" : personelNo.Trim(),
-                SifreDegistirmeli = false
+                SifreDegistirmeli = true
             };
 
             var result = await _userManager.CreateAsync(user, sifre);

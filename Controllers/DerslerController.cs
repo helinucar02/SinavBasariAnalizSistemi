@@ -193,6 +193,18 @@ namespace SinavBasariAnalizSistemi.Controllers
             var aktifDonem = await _context.AkademikDonemler
                 .FirstOrDefaultAsync(ad => ad.AktifMi && !ad.ArsivlendiMi);
 
+            var tumYillar = await _context.AkademikDonemler
+                .Select(ad => ad.AkademikYil)
+                .Union(_context.Dersler.Select(d => d.AkademikYil))
+                .Where(y => !string.IsNullOrWhiteSpace(y))
+                .Distinct()
+                .OrderByDescending(y => y)
+                .ToListAsync();
+
+            if (!string.IsNullOrWhiteSpace(aktifDonem?.AkademikYil) && !tumYillar.Contains(aktifDonem.AkademikYil))
+                tumYillar.Insert(0, aktifDonem.AkademikYil);
+
+            ViewBag.TumAkademikYillar = tumYillar;
             ViewBag.AktifSekme = string.IsNullOrWhiteSpace(aktifSekme) ? "dersler" : aktifSekme;
             ViewBag.AktifAkademikYil = aktifDonem?.AkademikYil ?? "";
             ViewBag.AktifDonem = aktifDonem?.Donem.ToString() ?? "";
@@ -314,6 +326,7 @@ namespace SinavBasariAnalizSistemi.Controllers
 
             return View(dersler);
         }
+
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> RaporTalepBildirimKapat(int dersId)

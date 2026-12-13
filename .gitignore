@@ -365,3 +365,19 @@ appsettings.json
 appsettings.Development.json
 Properties/ServiceDependencies/
 Properties/PublishProfiles/
+
+# Gizli yapilandirma ve environment dosyalari
+appsettings*.json
+!appsettings.example.json
+.env
+*.env
+
+# Veritabani yedekleri ve gecici dosyalar
+*.bak
+*.bacpac
+*.sql
+
+# Kullanici yuklemeleri (optik formlar, excel listeleri)
+wwwroot/uploads/
+wwwroot/temp/
+Uploads/

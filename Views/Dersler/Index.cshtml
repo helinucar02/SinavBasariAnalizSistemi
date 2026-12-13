@@ -25,7 +25,8 @@
     var seciliYil = Context.Request.Query["akademikYil"].ToString();
     var seciliDonem = Context.Request.Query["donem"].ToString();
 
-    var yillar = Model.Select(d => d.AkademikYil)
+    var yillar = (ViewBag.TumAkademikYillar as List<string> ?? new List<string>())
+        .Union(Model.Select(d => d.AkademikYil))
         .Where(y => !string.IsNullOrWhiteSpace(y))
         .Distinct()
         .OrderByDescending(y => y)
@@ -227,13 +228,6 @@ else
                 <span class="badge rounded-pill bg-success bg-opacity-10 text-success border border-success-subtle px-3 py-2 fw-semibold">
                     Aktif Dönem: @aktifDonemAdi
                 </span>
-            }
-
-            @if (User.IsInRole("BolumBaskani") || User.IsInRole("Admin"))
-            {
-                <a asp-action="Create" class="btn btn-primary btn-sm rounded-pill px-3 ms-auto">
-                    <i class="fa-solid fa-plus me-1"></i> Yeni Ders Ekle
-                </a>
             }
         </div>
 
