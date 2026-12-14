@@ -156,11 +156,9 @@ namespace SinavBasariAnalizSistemi
                     await context.SaveChangesAsync();
                 }
 
-                // 6. Test Ýçin 4 Rol Hesabý (Tahmin edilemeyen þifreler)
+                // 6. Baþlangýç Yönetici Hesaplarý (Dekanlýk ve Bölüm Baþkanlýðý)
                 await KullaniciOlusturVeyaGuncelle(userManager, "dekanlik@selcuk.edu.tr", "Dk#9482!Slck", "Teknoloji Dekanlýðý", "1001", "Dekanlik", null);
                 await KullaniciOlusturVeyaGuncelle(userManager, "bolumbaskani@selcuk.edu.tr", "Bb#7391!Slck", "Bilgisayar Bölüm Baþkaný", "1002", "BolumBaskani", bolum.Id);
-                await KullaniciOlusturVeyaGuncelle(userManager, "helin.ucar@selcuk.edu.tr", "Oe#6284!Slck", "Helin Uçar", "2026", "OgretimUyesi", bolum.Id);
-                await KullaniciOlusturVeyaGuncelle(userManager, "yardimci@selcuk.edu.tr", "Yd#5173!Slck", "Arþ. Gör. Yardýmcý", "1003", "YardimciOgretimElemani", bolum.Id);
             }
 
             app.Run();
@@ -179,7 +177,8 @@ namespace SinavBasariAnalizSistemi
                     Email = email,
                     AdSoyad = adSoyad,
                     PersonelNo = personelNo,
-                    BolumId = bolumId
+                    BolumId = bolumId,
+                    SifreDegistirmeli = true
                 };
                 var sonuc = await userManager.CreateAsync(kullanici, sifre);
                 if (sonuc.Succeeded)
